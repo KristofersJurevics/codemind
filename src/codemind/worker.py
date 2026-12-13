@@ -1,8 +1,11 @@
 """Durable background job queue, outbox reconciliation, and worker CLI."""
 
+import base64
+import io
 import json
 import logging
 import socket
+import tarfile
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -13,7 +16,15 @@ import codemind.db as db_module
 from codemind.codeintel.resolver import resolve_cross_file_relationships
 from codemind.config import get_settings
 from codemind.ingestion import ingest_repository
-from codemind.models import BackgroundJob, IndexOutbox, Ingestion, Repository
+from codemind.models import (
+    BackgroundJob,
+    IndexOutbox,
+    Ingestion,
+    PatchProposal,
+    PatchRun,
+    Repository,
+    SourceFile,
+)
 from codemind.retrieval import index_ingestion
 
 logger = logging.getLogger(__name__)
@@ -250,6 +261,88 @@ def execute_job(db: Session, job: BackgroundJob) -> BackgroundJob:
                 "risk_level": analysis.risk_level,
                 "check_run_id": check_run.id if check_run else None,
             }
+        elif job.job_type == "run_patch":
+            from datetime import UTC, datetime
+
+            import httpx
+
+            run_id = payload.get("patch_run_id")
+            patch_run = db.get(PatchRun, run_id) if run_id else None
+            proposal = db.get(PatchProposal, patch_run.proposal_id) if patch_run else None
+            ingestion = db.get(Ingestion, proposal.ingestion_id) if proposal else None
+            settings = get_settings()
+            if patch_run is None or proposal is None or ingestion is None:
+                raise RuntimeError("Patch run, proposal, or source snapshot no longer exists")
+            if not settings.sandbox_url or not settings.sandbox_token:
+                raise RuntimeError("Isolated patch runner is not configured")
+
+            patch_run.status = "running"
+            patch_run.error = None
+            patch_run.started_at = datetime.now(UTC)
+            db.commit()
+            source_files = db.scalars(
+                select(SourceFile)
+                .where(SourceFile.ingestion_id == ingestion.id)
+                .order_by(SourceFile.path)
+            ).all()
+            archive_stream = io.BytesIO()
+            archive_size = 0
+            with tarfile.open(fileobj=archive_stream, mode="w") as archive:
+                for source_file in source_files:
+                    path = source_file.path
+                    if path.startswith("/") or ".." in path.split("/") or "\\" in path:
+                        raise RuntimeError("Indexed source contains an unsafe path")
+                    content = source_file.content.encode("utf-8")
+                    archive_size += len(content)
+                    if archive_size > settings.max_total_bytes:
+                        raise RuntimeError("Indexed source exceeds the sandbox archive limit")
+                    info = tarfile.TarInfo(path)
+                    info.size = len(content)
+                    info.mode = 0o644
+                    info.uid = info.gid = 10001
+                    archive.addfile(info, io.BytesIO(content))
+                patch_bytes = proposal.patch_text.encode("utf-8")
+                patch_info = tarfile.TarInfo("__codemind_internal__/patch.diff")
+                patch_info.size = len(patch_bytes)
+                patch_info.mode = 0o644
+                patch_info.uid = patch_info.gid = 10001
+                archive.addfile(patch_info, io.BytesIO(patch_bytes))
+            archive_bytes = archive_stream.getvalue()
+            test_command = json.loads(patch_run.test_command_json)
+            encoded_command = base64.urlsafe_b64encode(
+                json.dumps(test_command).encode("utf-8")
+            ).decode("ascii")
+            try:
+                response = httpx.post(
+                    f"{settings.sandbox_url.rstrip('/')}/execute",
+                    content=archive_bytes,
+                    headers={
+                        "Authorization": f"Bearer {settings.sandbox_token}",
+                        "X-Codemind-Test-Command": encoded_command,
+                        "X-Codemind-Timeout": str(settings.sandbox_timeout_seconds),
+                    },
+                    timeout=settings.sandbox_timeout_seconds + 45,
+                )
+                response.raise_for_status()
+                sandbox_result = response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                patch_run.status = "failed" if job.attempts >= job.max_attempts else "queued"
+                patch_run.error = "Sandbox execution service failed"
+                patch_run.completed_at = datetime.now(UTC) if patch_run.status == "failed" else None
+                db.commit()
+                raise RuntimeError("Sandbox execution service failed") from exc
+
+            patch_run.status = sandbox_result["status"]
+            patch_run.stdout = sandbox_result.get("stdout", "")[:65536]
+            patch_run.stderr = sandbox_result.get("stderr", "")[:65536]
+            patch_run.exit_code = sandbox_result.get("exit_code")
+            patch_run.error = sandbox_result.get("error")
+            patch_run.completed_at = datetime.now(UTC)
+            result = {
+                "patch_run_id": patch_run.id,
+                "status": patch_run.status,
+                "exit_code": patch_run.exit_code,
+            }
         else:
             raise RuntimeError(f"Unsupported job_type: {job.job_type}")
 
@@ -263,6 +356,13 @@ def execute_job(db: Session, job: BackgroundJob) -> BackgroundJob:
         job = db.get(BackgroundJob, job.id)
         if job is not None:
             job.error = str(exc)[:500]
+            if job.job_type == "run_patch":
+                run_id = json.loads(job.payload_json or "{}").get("patch_run_id")
+                patch_run = db.get(PatchRun, run_id) if run_id else None
+                if patch_run is not None:
+                    patch_run.status = "failed" if job.attempts >= job.max_attempts else "queued"
+                    patch_run.error = "Sandbox run failed" if patch_run.status == "failed" else None
+                    patch_run.completed_at = _utcnow() if patch_run.status == "failed" else None
             if job.attempts < job.max_attempts:
                 job.state = "queued"
                 job.run_after = _utcnow() + timedelta(seconds=15 * job.attempts)

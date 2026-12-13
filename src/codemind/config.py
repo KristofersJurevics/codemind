@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     neo4j_database: str = "neo4j"
     neo4j_username: str = "neo4j"
     neo4j_password: str = ""
+    sandbox_url: str = ""
+    sandbox_token: str = ""
+    sandbox_image: str = "codemind-sandbox:latest"
+    sandbox_timeout_seconds: int = Field(default=120, ge=1, le=300)
 
 
 @lru_cache

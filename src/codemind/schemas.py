@@ -548,3 +548,46 @@ class CICDIntelligenceRead(BaseModel):
     flaky_candidates: list[dict[str, Any]]
     targeted_tests: list[dict[str, Any]]
     targeted_commands: list[str]
+
+
+class PatchProposalCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=255)
+    description: str = Field(default="", max_length=4000)
+    base_commit: str = Field(min_length=7, max_length=64)
+    patch_text: str = Field(min_length=20, max_length=1_000_000)
+
+
+class PatchProposalRead(BaseModel):
+    id: str
+    repository_id: str
+    ingestion_id: str
+    base_commit: str
+    title: str
+    description: str
+    patch_text: str
+    status: str
+    created_by_user_id: str | None
+    created_at: datetime
+
+
+class PatchRunCreate(BaseModel):
+    test_command: list[str] = Field(
+        default_factory=lambda: ["python", "-m", "pytest", "-q"],
+        min_length=1,
+        max_length=16,
+    )
+
+
+class PatchRunRead(BaseModel):
+    id: str
+    proposal_id: str
+    background_job_id: str | None
+    test_command: list[str]
+    status: str
+    stdout: str
+    stderr: str
+    exit_code: int | None
+    error: str | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime

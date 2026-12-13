@@ -44,12 +44,14 @@ function switchWorkspace(ws) {
   $('workspaceInvestigations').hidden = ws !== 'investigations';
   $('workspaceSecurity').hidden = ws !== 'security';
   $('workspacePlatform').hidden = ws !== 'platform';
+  $('workspacePatches').hidden = ws !== 'patches';
 
   if (ws === 'github') renderGithubShell();
   else if (ws === 'engineering') renderEngineeringShell();
   else if (ws === 'investigations') renderInvestigationsWorkspace();
   else if (ws === 'security') renderSecurityShell();
   else if (ws === 'platform') loadPlatformOperations();
+  else if (ws === 'patches') renderPatchWorkspace();
 }
 
 function switchTab(tab) {
@@ -2132,3 +2134,99 @@ $('deleteRepo').addEventListener('click', async () => {
 
 applyTheme(localStorage.getItem('codemind-theme') || 'dark');
 loadRepositories().catch(error => setStatus(error.message));
+
+async function renderPatchWorkspace() {
+  const container = $('workspacePatches');
+  const repo = $('repository').value;
+  if (!repo) {
+    container.innerHTML = '<div class="empty-state">Select a repository to review patch proposals.</div>';
+    return;
+  }
+  container.innerHTML = '<div class="empty-state">Loading patch review…</div>';
+  try {
+    const [proposals, ingestions] = await Promise.all([
+      request(`${api}/repositories/${repo}/patch-proposals`),
+      request(`${api}/repositories/${repo}/ingestions`),
+    ]);
+    const commits = ingestions.filter(item => item.state === 'succeeded' && item.commit_hash);
+    const commitOptions = commits.map(item => `<option value="${escapeHtml(item.commit_hash)}">${escapeHtml(item.commit_hash.slice(0, 12))} · ${escapeHtml(item.requested_ref || 'indexed')}</option>`).join('');
+    const proposalCards = proposals.map(item => `
+      <article class="box">
+        <div class="is-flex is-justify-content-space-between is-align-items-start is-flex-wrap-wrap">
+          <div><h3 class="title is-6 mb-1">${escapeHtml(item.title)}</h3><p class="muted">${escapeHtml(item.description || 'No description')} · base ${escapeHtml(item.base_commit.slice(0, 12))}</p></div>
+          <span class="tag is-light">${escapeHtml(item.status)}</span>
+        </div>
+        <details class="mt-3"><summary>Review proposed diff</summary><pre class="code-snippet">${escapeHtml(item.patch_text)}</pre></details>
+        <div class="field mt-3"><label class="label is-small" for="command-${escapeHtml(item.id)}">Test command (arguments, no shell)</label><input class="input is-small patch-command" id="command-${escapeHtml(item.id)}" value="python -m pytest -q"></div>
+        <button type="button" class="button is-primary is-small patch-run" data-proposal="${escapeHtml(item.id)}">Run in isolated sandbox</button>
+        <div class="patch-run-result mt-3" id="run-${escapeHtml(item.id)}"></div>
+      </article>`).join('') || '<p class="muted">No patch proposals yet. Add a unified diff below to create a reviewable draft.</p>';
+    container.innerHTML = `
+      <div class="feature-header"><div><h2 class="title is-4">Patch Review</h2><p class="muted">Proposals stay inert until someone starts a sandbox run. Test code runs in a disposable container with networking disabled.</p></div></div>
+      <div class="columns is-variable is-5">
+        <section class="column is-5">
+          <div class="box">
+            <h3 class="title is-6">New proposal</h3>
+            <form id="patchProposalForm">
+              <div class="field"><label class="label is-small" for="patchTitle">Title</label><input class="input is-small" id="patchTitle" required maxlength="255"></div>
+              <div class="field"><label class="label is-small" for="patchBase">Base commit</label><div class="cm-select"><select id="patchBase" required>${commitOptions}</select></div></div>
+              <div class="field"><label class="label is-small" for="patchDescription">Why this change?</label><textarea class="textarea" id="patchDescription" rows="2" maxlength="4000"></textarea></div>
+              <div class="field"><label class="label is-small" for="patchText">Unified diff</label><textarea class="textarea" id="patchText" rows="12" placeholder="diff --git a/file.py b/file.py" required></textarea></div>
+              <button type="submit" class="button is-primary is-small" ${commits.length ? '' : 'disabled'}>Save reviewable proposal</button>
+            </form>
+          </div>
+        </section>
+        <section class="column is-7"><h3 class="title is-6">Saved proposals</h3>${proposalCards}</section>
+      </div>`;
+
+    $('patchProposalForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = event.currentTarget.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        await request(`${api}/repositories/${repo}/patch-proposals`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: $('patchTitle').value.trim(),
+            description: $('patchDescription').value.trim(),
+            base_commit: $('patchBase').value,
+            patch_text: $('patchText').value,
+          }),
+        });
+        setStatus('Patch proposal saved for review.');
+        await renderPatchWorkspace();
+      } catch (error) { setStatus(error.message); }
+      finally { button.disabled = false; }
+    });
+
+    container.querySelectorAll('.patch-run').forEach(button => button.addEventListener('click', async () => {
+      button.disabled = true;
+      const output = $(`run-${button.dataset.proposal}`);
+      try {
+        const rawCommand = $(`command-${button.dataset.proposal}`).value.trim();
+        const testCommand = rawCommand.split(/\s+/).filter(Boolean);
+        const run = await request(`${api}/patch-proposals/${button.dataset.proposal}/runs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ test_command: testCommand }),
+        });
+        output.textContent = `Sandbox run ${run.id.slice(0, 8)} queued…`;
+        let current = run;
+        const deadline = Date.now() + 330000;
+        while (['queued', 'running'].includes(current.status) && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          current = await request(`${api}/patch-runs/${run.id}`);
+        }
+        output.innerHTML = `<span class="tag ${current.status === 'passed' ? 'is-success' : 'is-danger'} is-light">${escapeHtml(current.status)}</span>${current.error ? `<p class="has-text-danger mt-2">${escapeHtml(current.error)}</p>` : ''}<pre class="code-snippet">${escapeHtml([current.stdout, current.stderr].filter(Boolean).join('\n'))}</pre>`;
+        setStatus(`Sandbox run ${current.status}.`);
+      } catch (error) {
+        output.textContent = error.message;
+        setStatus(error.message);
+      } finally { button.disabled = false; }
+    }));
+  } catch (error) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+    setStatus(error.message);
+  }
+}

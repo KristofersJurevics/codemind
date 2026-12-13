@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from contextlib import asynccontextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
@@ -46,6 +46,8 @@ from codemind.models import (
     Investigation,
     Organization,
     OrganizationMembership,
+    PatchProposal,
+    PatchRun,
     PRAnalysis,
     Relationship,
     Repository,
@@ -93,6 +95,10 @@ from codemind.schemas import (
     InvestigationCreate,
     OrganizationCreate,
     OrganizationRead,
+    PatchProposalCreate,
+    PatchProposalRead,
+    PatchRunCreate,
+    PatchRunRead,
     PRAnalysisCreate,
     PRAnalysisRead,
     RelationshipRead,
@@ -2459,6 +2465,225 @@ def list_codeowners_rules(
         )
         for r in rules
     ]
+
+
+def _patch_proposal_read(proposal: PatchProposal) -> PatchProposalRead:
+    return PatchProposalRead(
+        id=proposal.id,
+        repository_id=proposal.repository_id,
+        ingestion_id=proposal.ingestion_id,
+        base_commit=proposal.base_commit,
+        title=proposal.title,
+        description=proposal.description,
+        patch_text=proposal.patch_text,
+        status=proposal.status,
+        created_by_user_id=proposal.created_by_user_id,
+        created_at=proposal.created_at,
+    )
+
+
+def _patch_run_read(run: PatchRun) -> PatchRunRead:
+    return PatchRunRead(
+        id=run.id,
+        proposal_id=run.proposal_id,
+        background_job_id=run.background_job_id,
+        test_command=json.loads(run.test_command_json),
+        status=run.status,
+        stdout=run.stdout,
+        stderr=run.stderr,
+        exit_code=run.exit_code,
+        error=run.error,
+        started_at=run.started_at,
+        completed_at=run.completed_at,
+        created_at=run.created_at,
+    )
+
+
+def _validate_patch_scope(patch_text: str, indexed_paths: set[str]) -> None:
+    blocks = re.split(r"(?=^diff --git )", patch_text, flags=re.MULTILINE)
+    changed_paths = set()
+    for block in blocks:
+        header = re.search(r"^diff --git a/([^\s]+) b/([^\s]+)$", block, re.MULTILINE)
+        if not header:
+            continue
+        old_path, new_path = header.groups()
+        if old_path != new_path:
+            raise HTTPException(
+                status_code=422, detail="Renames are not supported in patch proposals"
+            )
+        path = PurePosixPath(new_path)
+        if (
+            path.is_absolute()
+            or ".." in path.parts
+            or "\\" in new_path
+            or not path.parts
+            or path.parts[0] == ".git"
+        ):
+            raise HTTPException(status_code=422, detail="Patch contains an unsafe file path")
+        is_new_file = bool(re.search(r"^new file mode ", block, re.MULTILINE))
+        if new_path not in indexed_paths and not is_new_file:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Patch path is not present in the selected commit: {new_path}",
+            )
+        changed_paths.add(new_path)
+    if not changed_paths or len(changed_paths) > 20:
+        raise HTTPException(
+            status_code=422, detail="Patch must change between one and twenty files"
+        )
+
+
+@app.post(
+    "/api/v1/repositories/{repository_id}/patch-proposals",
+    response_model=PatchProposalRead,
+    status_code=201,
+    tags=["patches"],
+)
+def create_patch_proposal(
+    repository_id: str,
+    body: PatchProposalCreate,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    """Save a reviewable unified diff without modifying the repository."""
+    repo = require_repository_role(db, auth, repository_id, min_role="contributor")
+    ingestion = _resolve_successful_ingestion(db, repository_id, body.base_commit)
+    indexed_paths = set(
+        db.scalars(select(SourceFile.path).where(SourceFile.ingestion_id == ingestion.id))
+    )
+    _validate_patch_scope(body.patch_text, indexed_paths)
+    proposal = PatchProposal(
+        repository_id=repo.id,
+        ingestion_id=ingestion.id,
+        base_commit=ingestion.commit_hash,
+        title=body.title,
+        description=body.description,
+        patch_text=body.patch_text,
+        status="draft",
+        created_by_user_id=auth.user.id,
+    )
+    db.add(proposal)
+    db.flush()
+    record_audit_event(
+        db,
+        auth=auth,
+        action="patch.proposal.create",
+        resource_type="patch_proposal",
+        resource_id=proposal.id,
+        repository_id=repo.id,
+        commit_hash=ingestion.commit_hash,
+        metadata={"changed_files": len(re.findall(r"^diff --git ", body.patch_text, re.MULTILINE))},
+    )
+    db.commit()
+    db.refresh(proposal)
+    return _patch_proposal_read(proposal)
+
+
+@app.get(
+    "/api/v1/repositories/{repository_id}/patch-proposals",
+    response_model=list[PatchProposalRead],
+    tags=["patches"],
+)
+def list_patch_proposals(
+    repository_id: str,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    require_repository_role(db, auth, repository_id, min_role="viewer")
+    proposals = db.scalars(
+        select(PatchProposal)
+        .where(PatchProposal.repository_id == repository_id)
+        .order_by(PatchProposal.created_at.desc())
+        .limit(100)
+    ).all()
+    return [_patch_proposal_read(item) for item in proposals]
+
+
+@app.post(
+    "/api/v1/patch-proposals/{proposal_id}/runs",
+    response_model=PatchRunRead,
+    status_code=202,
+    tags=["patches"],
+)
+def run_patch_proposal(
+    proposal_id: str,
+    body: PatchRunCreate,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    proposal = db.get(PatchProposal, proposal_id)
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Patch proposal not found")
+    require_repository_role(db, auth, proposal.repository_id, min_role="contributor")
+    settings = get_settings()
+    if not settings.sandbox_url or not settings.sandbox_token:
+        raise HTTPException(status_code=503, detail="Isolated patch runner is not configured")
+    command = body.test_command
+    if (
+        command[0] not in {"python", "python3", "pytest"}
+        or any(not argument or len(argument) > 512 or "\x00" in argument for argument in command)
+        or sum(map(len, command)) > 4096
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Use a Python or pytest argument list without shell operators",
+        )
+    run = PatchRun(proposal_id=proposal.id, test_command_json=json.dumps(command), status="queued")
+    db.add(run)
+    db.commit()
+    job = enqueue_job(
+        db,
+        job_type="run_patch",
+        payload={"patch_run_id": run.id},
+        repository_id=proposal.repository_id,
+        ingestion_id=proposal.ingestion_id,
+        idempotency_key=f"patch-run:{run.id}",
+    )
+    run.background_job_id = job.id
+    record_audit_event(
+        db,
+        auth=auth,
+        action="patch.run.start",
+        resource_type="patch_run",
+        resource_id=run.id,
+        repository_id=proposal.repository_id,
+        commit_hash=proposal.base_commit,
+        metadata={"proposal_id": proposal.id, "job_id": job.id},
+    )
+    db.commit()
+    db.refresh(run)
+    return _patch_run_read(run)
+
+
+@app.get(
+    "/api/v1/patch-proposals/{proposal_id}",
+    response_model=PatchProposalRead,
+    tags=["patches"],
+)
+def get_patch_proposal(
+    proposal_id: str,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    proposal = db.get(PatchProposal, proposal_id)
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Patch proposal not found")
+    require_repository_role(db, auth, proposal.repository_id, min_role="viewer")
+    return _patch_proposal_read(proposal)
+
+
+@app.get("/api/v1/patch-runs/{run_id}", response_model=PatchRunRead, tags=["patches"])
+def get_patch_run(
+    run_id: str,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    run = db.get(PatchRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Patch run not found")
+    proposal = db.get(PatchProposal, run.proposal_id)
+    require_repository_role(db, auth, proposal.repository_id, min_role="viewer")
+    return _patch_run_read(run)
 
 
 def _build_security_overview(

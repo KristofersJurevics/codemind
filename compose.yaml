@@ -16,6 +16,8 @@ services:
       CODEMIND_NEO4J_DATABASE: neo4j
       CODEMIND_NEO4J_USERNAME: neo4j
       CODEMIND_NEO4J_PASSWORD: ${NEO4J_PASSWORD:-codemind-dev-only}
+      CODEMIND_SANDBOX_URL: http://sandbox:8181
+      CODEMIND_SANDBOX_TOKEN: ${CODEMIND_SANDBOX_TOKEN:-codemind-sandbox-dev-only}
     ports:
       - "127.0.0.1:${CODEMIND_PORT:-8000}:8000"
     volumes:
@@ -52,6 +54,8 @@ services:
       CODEMIND_NEO4J_DATABASE: neo4j
       CODEMIND_NEO4J_USERNAME: neo4j
       CODEMIND_NEO4J_PASSWORD: ${NEO4J_PASSWORD:-codemind-dev-only}
+      CODEMIND_SANDBOX_URL: http://sandbox:8181
+      CODEMIND_SANDBOX_TOKEN: ${CODEMIND_SANDBOX_TOKEN:-codemind-sandbox-dev-only}
     volumes:
       - ${CODEMIND_REPOSITORIES_DIR:-./repositories}:/repositories:ro
     depends_on:
@@ -59,6 +63,30 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      sandbox:
+        condition: service_healthy
+
+  sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+    image: codemind-sandbox:latest
+    environment:
+      CODEMIND_SANDBOX_TOKEN: ${CODEMIND_SANDBOX_TOKEN:-codemind-sandbox-dev-only}
+      CODEMIND_SANDBOX_IMAGE: codemind-sandbox:latest
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 512m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8181/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   redis:
     image: redis:7-alpine

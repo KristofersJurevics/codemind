@@ -4,7 +4,7 @@
 
 CodeMind indexes Git repositories into a commit-pinned model of files, symbols, relationships, routes, tests, dependencies, ownership, and CI history. It combines syntax-aware parsing, hybrid retrieval, bounded graph traversal, GitHub integration, and deterministic analytics so engineers can investigate code with answers tied to exact source locations rather than unverifiable summaries.
 
-> **Project status:** CodeMind 2.0 Phases 1–7 are implemented. This includes durable jobs, organizations/RBAC/audit, GitHub App and webhook sync, PR impact analysis and Check Runs, bounded AI investigations with citation validation, engineering intelligence, dependency vulnerability reachability, and CI/CD intelligence. Reviewable patch proposals and the isolated sandbox runner remain Phase 8.
+> **Project status:** CodeMind 2.0 Phases 1–7 are implemented. Phase 8 now includes reviewable patch proposals and an opt-in, no-network sandbox runner. Automated patch generation, broader language test images, and deployed sandbox hardening remain future work.
 
 ## What CodeMind does
 
@@ -137,7 +137,7 @@ When evidence is insufficient, CodeMind reports what remains unknown rather than
 
 ## Workbench UI
 
-The workbench at `/` is served by FastAPI with static assets under `/static`. It is a dark-first, full-width engineering workbench with a Light/Dark toggle, sticky command bar, repository switcher, live index pulse, repository management, and six workspaces:
+The workbench at `/` is served by FastAPI with static assets under `/static`. It is a dark-first, full-width engineering workbench with a Light/Dark toggle, sticky command bar, repository switcher, live index pulse, repository management, and seven workspaces:
 
 - **Repository Intelligence** — Ask & Search, Graph Explorer, Route Traces, Time Machine, Codebase X-Ray, and the full-file citation drawer.
 - **GitHub Intelligence** — Installations, synced branches/commits/PRs/issues/releases, PR impact analysis, architecture rules, Check Runs with inline annotations, webhook delivery logs, and the webhook simulator.
@@ -145,6 +145,7 @@ The workbench at `/` is served by FastAPI with static assets under `/static`. It
 - **AI Investigations** — Structured facts/inferences/hypotheses, reasoning trace timeline, citation drawer, and investigation history.
 - **Security & Dependencies** — Dependency inventory, advisory table, reachability status, and graph-jump evidence.
 - **Platform Operations** — Organizations, current identity, repository permissions, durable jobs and retry, index outbox status, and immutable audit events.
+- **Patch Review** — Save a diff against an exact indexed commit, review it before execution, and request a bounded isolated Python test run.
 
 ## Implementation status
 
@@ -157,9 +158,9 @@ The workbench at `/` is served by FastAPI with static assets under `/static`. It
 | 5 | Git churn/bug-fix mining, CODEOWNERS, technical debt, architecture drift, contract diffs | Implemented |
 | 6 | Dependency parsing, OSV advisories, graph reachability, security workspace | Implemented |
 | 7 | GitHub Actions workflow parsing, run correlation, flaky detection, targeted test recommendations | Implemented |
-| 8 | Reviewable patch proposals, isolated no-network sandbox execution, final workbench consolidation | Planned |
+| 8 | Reviewable patch proposals, isolated no-network sandbox execution, final workbench consolidation | Initial implementation available; generation and deployment hardening remain |
 
-Current database history is `0001` through `0009`. The canonical schema, API contracts, and existing endpoints are preserved as the platform evolves.
+Current database history is `0001` through `0010`. The canonical schema, API contracts, and existing endpoints are preserved as the platform evolves.
 
 ## Getting started
 
@@ -222,7 +223,9 @@ $env:NEO4J_PASSWORD = "use-a-local-secret"
 docker compose up --build
 ```
 
-Compose starts the API, a dedicated worker (`python -m codemind.worker`), PostgreSQL, Redis, OpenSearch, Qdrant, and Neo4j. Host ports bind to localhost, migrations run in the API container, and `./repositories` is mounted read-only into the API and worker. Default passwords are for local development only; set `POSTGRES_PASSWORD`, `NEO4J_PASSWORD`, and `CODEMIND_JWT_HS256_SECRET` before using a shared environment.
+Compose starts the API, a dedicated worker (`python -m codemind.worker`), an internal sandbox manager, PostgreSQL, Redis, OpenSearch, Qdrant, and Neo4j. Host ports bind to localhost, migrations run in the API container, and `./repositories` is mounted read-only into the API and worker. Default passwords are for local development only; set `POSTGRES_PASSWORD`, `NEO4J_PASSWORD`, and `CODEMIND_JWT_HS256_SECRET` before using a shared environment.
+
+The internal sandbox service needs access to the Docker socket to create disposable test containers. Only the sandbox service mounts that socket. Each test container runs as a non-root user with networking disabled, a read-only root filesystem, dropped capabilities, CPU/memory/process limits, and a temporary workspace. Keep this development stack on a trusted machine; do not expose the sandbox service or Docker socket externally.
 
 The lexical OpenSearch channel works without a model. To enable dense vectors, run Ollama on the host, pull the embedding model (`ollama pull embeddinggemma`), and set `CODEMIND_OLLAMA_URL=http://host.docker.internal:11434` in the Compose `.env`. Restart the API and use **Rebuild indexes** for existing repositories. The app reports `waiting_for_ollama` until embeddings are available.
 
@@ -266,6 +269,9 @@ Settings use the `CODEMIND_` prefix and can be supplied through environment vari
 | `CODEMIND_NEO4J_DATABASE` | `neo4j` | Target Neo4j database |
 | `CODEMIND_NEO4J_USERNAME` | `neo4j` | Neo4j username |
 | `CODEMIND_NEO4J_PASSWORD` | empty | Neo4j password |
+| `CODEMIND_SANDBOX_URL` | empty | Internal sandbox runner URL; set by Compose |
+| `CODEMIND_SANDBOX_TOKEN` | empty | Shared internal token for the sandbox service |
+| `CODEMIND_SANDBOX_TIMEOUT_SECONDS` | `120` | Maximum test command duration, up to 300 seconds |
 
 ## API surface
 
@@ -322,8 +328,12 @@ The complete OpenAPI schema is served at `/openapi.json` and the interactive ref
 | `GET` | `/api/v1/repositories/{id}/security/overview` | Read dependency inventory and vulnerability exposure |
 | `POST` | `/api/v1/repositories/{id}/cicd/sync` | Parse workflows and sync Actions runs |
 | `GET` | `/api/v1/repositories/{id}/cicd/intelligence` | Correlate failures, detect flaky workflows, and recommend tests |
+| `POST` / `GET` | `/api/v1/repositories/{id}/patch-proposals` | Create reviewable diffs against successful indexed commits and list drafts |
+| `POST` | `/api/v1/patch-proposals/{id}/runs` | Queue an explicit isolated test run for a proposal |
+| `GET` | `/api/v1/patch-proposals/{id}` | Read a proposal and its diff |
+| `GET` | `/api/v1/patch-runs/{id}` | Read sandbox state, bounded output, and exit status |
 
-Phase 8 routes for patch proposals and sandbox runs will be added without changing the contracts above.
+Patch proposals are inert diffs bound to an indexed base commit. The API rejects paths outside that snapshot (except new files), limits proposals to 20 files, and requires contributor access to create or run them. Runs are durable worker jobs and accept only a Python/pytest argument vector; shell strings are not accepted. The sandbox service creates a temporary no-network container and removes it after completion. This is the initial Python profile; generated patch creation and hardened shared-host execution are not included.
 
 ## Development checks
 
