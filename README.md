@@ -162,6 +162,18 @@ The workbench at `/` is served by FastAPI with static assets under `/static`. It
 
 Current database history is `0001` through `0010`. The canonical schema, API contracts, and existing endpoints are preserved as the platform evolves.
 
+## Planned extension: Agent Gateway and token efficiency
+
+A planned workstream will let external coding agents use CodeMind through MCP and an additive REST API, backed by the same repository search, symbol, graph, route, investigation, security, and engineering services already used by CodeMind. It also plans progressive L1/L2/L3 context, scoped agent credentials, Python and TypeScript SDKs, durable token and request telemetry, reproducible savings benchmarks, agent integrations, and a new Agent Analytics workspace.
+
+The planned MCP registry includes `search_codebase`, `get_repository_summary`, `get_symbol`, `get_callers`, `get_callees`, `trace_execution`, `analyze_impact`, `find_tests`, `get_architecture`, `get_dependencies`, `get_file_context`, `investigate_bug`, `compare_commits`, `get_repository_routes`, `get_code_ownership`, and `get_change_history`. Each operation will report its actual implementation status, language coverage, heuristic limitations, repository/commit provenance, and cited evidence.
+
+The planned Agent Analytics workspace covers overview, agent performance, session exploration, paired benchmarks, repository economics, and integration management. Metrics will distinguish measured values, estimator-based values, and benchmark results. Token savings are planned as `baseline input tokens - CodeMind input tokens`; cost avoided remains an estimate unless supported by provider usage and documented pricing data. Reports will include citation accuracy, answer correctness, latency, indexing/embedding costs, and net savings.
+
+**This workstream is a plan, not an implemented feature.** MCP connectivity, agent API keys, gateway endpoints, SDKs, analytics tables, benchmarks, and the Agent Analytics workspace are not available yet. Existing API routes and the seven current workspaces remain the compatibility baseline for this extension.
+
+The implementation sequence is G0 audit and non-regression baseline, G1 shared gateway services, G2 MCP, G3 REST/OpenAPI, G4 progressive context, G5 telemetry, G6 savings benchmarks, G7 analytics UI, G8 SDKs, and G9 integrations and release documentation. G0 must inventory the current contracts and create `docs/NON_REGRESSION_BASELINE.md` before implementation files are changed. See [`docs/agent-gateway-plan.md`](docs/agent-gateway-plan.md) for the tool-by-tool reuse map, architecture, security/data model, benchmark rules, phase gates, and decisions to settle during the audit.
+
 ## Getting started
 
 ### Local development
@@ -350,6 +362,7 @@ The suite currently contains **38 passing tests** across API, parser, ingestion,
 ## Documentation
 
 - [`docs/architecture-plan.md`](docs/architecture-plan.md) — detailed architecture, data model, and delivery plan.
+- [`docs/agent-gateway-plan.md`](docs/agent-gateway-plan.md) — planned MCP/REST gateway, progressive context, telemetry, savings benchmarks, SDKs, integrations, and Agent Analytics rollout.
 - This README — current capabilities, setup, configuration, API surface, and operating notes.
 
 ## Contributing
