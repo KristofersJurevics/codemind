@@ -1,3 +1,17 @@
+---
+title: CodeMind
+emoji: 🧠
+colorFrom: gray
+colorTo: indigo
+sdk: gradio
+sdk_version: 6.33.0
+app_file: space/app.py
+pinned: false
+license: mit
+short_description: Commit-aware codebase intelligence workbench
+python_version: "3.12"
+---
+
 # CodeMind
 
 [Live demo](https://tuhin-snapd-codemind.hf.space/)

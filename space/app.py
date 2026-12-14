@@ -1,0 +1,228 @@
+"""CodeMind workbench, hosted on a Hugging Face Space.
+
+The Space is linked to github.com/Tuhin-SnapD/codemind, so this launcher runs
+from a checkout of that repository: every push to ``main`` rebuilds the Space.
+It copies the checkout to a writable directory, runs the project's own Alembic
+migrations against a SQLite database, starts the project's own FastAPI
+application with uvicorn on the port the Space expects, and registers plus
+ingests the repository so the workbench opens on a real indexed codebase.
+
+Nothing here reimplements CodeMind: the API, the ingestion pipeline, the
+tree-sitter parsers and the workbench UI are the repository's own files.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import shutil
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SOURCE = HERE.parent  # the repository checkout this Space is linked to
+REPO = Path(os.environ.get("CODEMIND_REPO", "/tmp/codemind-repo"))
+DATA = Path(os.environ.get("CODEMIND_DATA_DIR", "/tmp/codemind-data"))
+PORT = int(os.environ.get("PORT") or os.environ.get("GRADIO_SERVER_PORT") or 7860)
+
+# A free Hugging Face account can only host a Gradio Space on ZeroGPU hardware, and
+# ZeroGPU refuses to start a Space with no @spaces.GPU function, even when the app
+# never wants a GPU. CodeMind is pure CPU Python, so this probe exists only to satisfy
+# that check. ZeroGPU claims a GPU (and spends quota) only when a decorated function is
+# actually called, and this one never is.
+try:
+    import spaces
+except ImportError:  # plain CPU host, e.g. running this launcher locally
+    spaces = None
+
+if spaces is not None:
+
+    @spaces.GPU
+    def _zerogpu_probe(*args, **kwargs):
+        """Never called. Exists only to satisfy ZeroGPU's startup detection."""
+        raise RuntimeError("_zerogpu_probe is a never-called startup probe")
+
+
+def zerogpu_startup_report() -> None:
+    """Report startup to the ZeroGPU supervisor, which a Gradio app does for us.
+
+    The ``spaces`` package sends that report from inside ``Blocks.launch``. This
+    launcher serves the app with uvicorn instead of calling ``launch()``, so the
+    report has to be sent here; without it the Space is stopped with
+    "No @spaces.GPU function detected during startup" even though the probe is
+    registered. On a non-ZeroGPU host this does nothing.
+    """
+    if spaces is None:
+        return
+    try:
+        from spaces.zero import startup as zero_startup
+    except ImportError:
+        return
+    try:
+        zero_startup()
+        print("ZeroGPU startup report sent", flush=True)
+    except Exception as exc:  # never take the process down over the report
+        print(f"ZeroGPU startup report failed: {exc!r}", flush=True)
+
+
+def stage_repo() -> None:
+    """Copy the repository checkout into a writable directory.
+
+    The Space serves the code from the checkout itself; the copy exists because
+    the app writes migrations, its SQLite database and the indexed workspace at
+    runtime, and the checkout should stay pristine.
+    """
+    if (REPO / "src" / "codemind" / "main.py").is_file():
+        return
+    if not (SOURCE / "src" / "codemind" / "main.py").is_file():
+        raise SystemExit(f"no CodeMind source found at {SOURCE}")
+    REPO.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(
+        SOURCE,
+        REPO,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns(".git", "space", "__pycache__", "*.pyc"),
+    )
+    print(f"staged repository from {SOURCE} into {REPO}", flush=True)
+
+
+def service_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env.update(
+        {
+            "PYTHONPATH": str(REPO / "src"),
+            "CODEMIND_DATABASE_URL": f"sqlite:///{DATA}/codemind.db",
+            "CODEMIND_AUTH_MODE": "local_dev",
+            "CODEMIND_WORKER_INLINE_FALLBACK": "true",
+            "CODEMIND_ALLOWED_LOCAL_ROOTS": json.dumps([str(REPO), str(REPO.parent)]),
+            "PYTHONUNBUFFERED": "1",
+        }
+    )
+    return env
+
+
+def migrate(env: dict[str, str]) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    print(result.stdout[-4000:], flush=True)
+    if result.returncode != 0:
+        print(result.stderr[-4000:], flush=True)
+        raise SystemExit(f"alembic upgrade failed with exit code {result.returncode}")
+    print("migrations applied", flush=True)
+
+
+def wait_for_health(timeout: float = 180.0) -> None:
+    deadline = time.time() + timeout
+    url = f"http://127.0.0.1:{PORT}/api/v1/health/ready"
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:
+                if response.status == 200:
+                    print("service is ready", flush=True)
+                    return
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
+            pass
+        time.sleep(2)
+    print("service did not report ready in time; leaving it running", flush=True)
+
+
+def api(method: str, path: str, payload: dict | None = None) -> tuple[int, dict | list | None]:
+    url = f"http://127.0.0.1:{PORT}{path}"
+    body = json.dumps(payload).encode() if payload is not None else None
+    request = urllib.request.Request(url, data=body, method=method)
+    if body is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            raw = response.read().decode()
+            return response.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode()
+        return exc.code, (json.loads(raw) if raw else None)
+
+
+def seed_demo_repository() -> None:
+    """Register and ingest the bundled repository so the workbench has real data."""
+    try:
+        status, repositories = api("GET", "/api/v1/repositories")
+        if status != 200 or not isinstance(repositories, list):
+            print(f"could not list repositories ({status}); skipping seed", flush=True)
+            return
+        existing = next((r for r in repositories if r.get("name") == "codemind"), None)
+        if existing is not None:
+            print(f"repository already registered: {existing.get('id')}", flush=True)
+            return
+        status, repository = api(
+            "POST",
+            "/api/v1/repositories",
+            {"name": "codemind", "source_type": "local", "source": str(REPO)},
+        )
+        if status not in (200, 201) or not isinstance(repository, dict):
+            print(f"repository registration failed ({status}): {repository}", flush=True)
+            return
+        repository_id = repository["id"]
+        print(f"registered repository {repository_id}", flush=True)
+        status, ingestion = api(
+            "POST",
+            f"/api/v1/repositories/{repository_id}/ingestions",
+            {"ref": "main"},
+        )
+        if status not in (200, 201, 202) or not isinstance(ingestion, dict):
+            print(f"ingestion start failed ({status}): {ingestion}", flush=True)
+            return
+        ingestion_id = ingestion.get("id")
+        print(f"ingestion {ingestion_id} started", flush=True)
+        deadline = time.time() + 600
+        while time.time() < deadline and ingestion_id:
+            status, detail = api("GET", f"/api/v1/ingestions/{ingestion_id}")
+            state = (detail or {}).get("status") if isinstance(detail, dict) else None
+            if state in {"succeeded", "failed"}:
+                print(f"ingestion finished: {state}", flush=True)
+                print(json.dumps(detail)[:2000], flush=True)
+                return
+            time.sleep(5)
+        print("ingestion did not finish within the wait window", flush=True)
+    except Exception as exc:  # seeding must never take the app down
+        print(f"seeding failed: {exc!r}", flush=True)
+
+
+def main() -> None:
+    global REPO
+    zerogpu_startup_report()
+    DATA.mkdir(parents=True, exist_ok=True)
+    stage_repo()
+    env = service_env()
+    migrate(env)
+    service = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "codemind.main:app",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            str(PORT),
+            "--log-level",
+            "info",
+        ],
+        cwd=REPO,
+        env=env,
+    )
+    wait_for_health()
+    seed_demo_repository()
+    print(f"serving CodeMind on port {PORT}", flush=True)
+    raise SystemExit(service.wait())
+
+
+if __name__ == "__main__":
+    main()
