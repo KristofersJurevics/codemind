@@ -1,0 +1,51 @@
+name: Bug report
+description: Something CodeMind claims to do, but does not do correctly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. The most useful bugs are reproducible ones: a repository, a query, and the mismatch between the answer and the source.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you run, and what did CodeMind answer or do?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should the answer or behaviour have been, and what in the source supports that?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Register repository <url> at commit <sha>
+        2. Run GET /api/v1/repositories/<id>/search?q=...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CodeMind version or commit
+      placeholder: main @ a1b2c3d
+  - type: dropdown
+    id: install
+    attributes:
+      label: How are you running it
+      options:
+        - Local (SQLite)
+        - Local (PostgreSQL, docker compose)
+        - Hugging Face Space
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or traceback
+      render: shell

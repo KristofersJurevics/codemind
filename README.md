@@ -14,13 +14,54 @@ python_version: "3.12"
 
 # CodeMind
 
-[Live demo](https://tuhin-snapd-codemind.hf.space/)
+[![CI](https://github.com/Tuhin-SnapD/codemind/actions/workflows/central-ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/codemind/actions/workflows/central-ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
+[![Live demo](https://img.shields.io/badge/demo-live%20on%20Hugging%20Face-yellow.svg)](https://tuhin-snapd-codemind.hf.space/)
 
-**Commit-aware codebase intelligence and evidence-backed engineering investigation.**
+**Ask a codebase questions and get answers with commit-pinned citations.** CodeMind indexes a Git repository into files, symbols, relationships, routes, tests, dependencies, ownership and CI history, then traces evidence across them, so an answer points at a repository, commit, path, symbol and line range instead of a summary you have to trust.
 
-CodeMind indexes Git repositories into a commit-pinned model of files, symbols, relationships, routes, tests, dependencies, ownership, and CI history. It combines syntax-aware parsing, hybrid retrieval, bounded graph traversal, GitHub integration, and deterministic analytics so engineers can investigate code with answers tied to exact source locations rather than unverifiable summaries.
+Try it without installing anything: **<https://tuhin-snapd-codemind.hf.space/>**
 
-> **Project status:** CodeMind 2.0 Phases 1–7 are implemented. Phase 8 now includes reviewable patch proposals and an opt-in, no-network sandbox runner. Automated patch generation, broader language test images, and deployed sandbox hardening remain future work.
+> **Status:** Phases 1-7 are implemented. Phase 8 includes reviewable patch proposals and an opt-in, no-network sandbox runner. Automated patch generation, broader language test images, and deployed sandbox hardening remain future work. See [Implementation status](#implementation-status).
+
+## Quickstart
+
+Local, SQLite, no external services, about two minutes:
+
+```bash
+git clone https://github.com/Tuhin-SnapD/codemind.git
+cd codemind
+python -m venv .venv && source .venv/bin/activate        # Windows: py -3.12 -m venv .venv; .\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+export CODEMIND_DATABASE_URL="sqlite:///./.codemind-data/codemind.db"   # Windows: $env:CODEMIND_DATABASE_URL="sqlite:///./.codemind-data/codemind.db"
+python -m alembic upgrade head
+uvicorn codemind.main:app --reload
+```
+
+The workbench is at <http://127.0.0.1:8000/>, the interactive API reference at <http://127.0.0.1:8000/docs>.
+
+Register a public repository and index its default branch:
+
+```bash
+REPO_ID=$(curl -s -X POST http://127.0.0.1:8000/api/v1/repositories \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"codemind","source_type":"github","source":"https://github.com/Tuhin-SnapD/codemind"}' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+
+curl -s -X POST "http://127.0.0.1:8000/api/v1/repositories/$REPO_ID/ingestions" \
+  -H 'Content-Type: application/json' -d '{"ref":"main"}'
+```
+
+Then ask the index a question:
+
+```bash
+curl -s "http://127.0.0.1:8000/api/v1/repositories/$REPO_ID/search?q=RepositoryService"
+```
+
+Every result carries its commit, path, exact line range and source excerpt. `/traces` follows a route into handlers, downstream callees and tests; `/diff` reports the symbol and caller footprint of a change; `/xray` gives language mix and unresolved-call metrics. The full route list is in [API surface](#api-surface).
+
+Prefer containers? `docker compose up --build` runs PostgreSQL, the API, the worker and the optional search and graph adapters. See [Docker Compose](#docker-compose).
 
 ## What CodeMind does
 

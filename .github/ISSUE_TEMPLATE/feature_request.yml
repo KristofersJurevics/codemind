@@ -1,0 +1,35 @@
+name: Feature request
+description: Propose a capability, with the evidence it would produce
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve
+      description: Describe the question you could not answer today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The behaviour, the inputs, and what evidence or provenance the output would carry.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing endpoints, external tools, or a smaller version of this.
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Where does this belong
+      options:
+        - Parsing and indexing
+        - Retrieval
+        - PR, engineering, security or CI intelligence
+        - Investigations
+        - Workbench UI
+        - Platform, API or operations
+        - Not sure
