@@ -12,8 +12,10 @@ an embedding server nor a running API server.
 | Qdrant | No dense similarity ranking. A query that shares no terms with the implementation may miss it. | `channels.qdrant_dense` is `disabled`. With a Qdrant URL but no Ollama URL it is `waiting_for_ollama`. |
 | Neo4j | Symbol graphs traverse database relationships instead of the graph projection. The depth limit does **not** change: request 1–3 hops (default 2). Route traces independently follow callees up to two hops. | The graph endpoint reports `graph_backend: postgresql` for the relational fallback, even on local SQLite. Check `truncated` before assuming the graph is complete. |
 
-For an indexed commit, use a query with searchable terms to inspect search
-channels. To inspect indexing rather than query results, check
+Search returns the same channel keys even when there is no indexed commit,
+no searchable term or no indexed file. In these cases a configured search
+adapter with its prerequisites set reports `not_queried`: no request was sent.
+To inspect indexing rather than query results, check
 `GET /api/v1/outbox?repository_id=...` for `disabled` rows by adapter.
 
 Symbol lookup, route traces and diffs read the canonical database. Match

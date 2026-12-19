@@ -82,14 +82,23 @@ def test_commit_evidence_without_projections(tmp_path, monkeypatch, api_client):
     assert graph["graph_backend"] == "postgresql"
     assert graph["edges"]
     request.assert_not_called()
-    assert search["channels"]["qdrant_dense"] == "disabled"
-    assert search["channels"]["opensearch_bm25"] == "disabled"
+    no_terms = api_client.get(f"{root}/search", params={"q": "!!", "commit": base}).json()
+    assert no_terms["commit_hash"] == base and not no_terms["results"]
+    assert empty["channels"] == no_terms["channels"] == search["channels"] == {
+        "database_lexical": "available",
+        "symbol_name": "available",
+        "opensearch_bm25": "disabled",
+        "qdrant_dense": "disabled",
+    }
     assert search["repository_id"] == symbol["repository_id"] == repo_id
 
     # A configured adapter with zero matches is distinct from a disabled adapter.
     monkeypatch.setattr(settings, "opensearch_url", "https://search.invalid")
     adapter = Mock(return_value=[])
     monkeypatch.setattr("codemind.main.search_opensearch", adapter)
+    skipped = api_client.get(f"{root}/search", params={"q": "!!"}).json()
+    adapter.assert_not_called()
+    assert skipped["channels"]["opensearch_bm25"] == "not_queried"
     configured = api_client.get(f"{root}/search", params=query).json()
     adapter.assert_called_once()
     assert configured["channels"]["opensearch_bm25"] == "ready_no_matches"

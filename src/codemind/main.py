@@ -792,11 +792,21 @@ def _search_code_internal(
             .limit(1)
         )
         effective_commit = latest_revision.commit_hash if latest_revision else None
+    settings = get_settings()
+    channel_status = {
+        "database_lexical": "available",
+        "symbol_name": "available",
+        "opensearch_bm25": "not_queried" if settings.opensearch_url else "disabled",
+        "qdrant_dense": "not_queried" if settings.qdrant_url else "disabled",
+    }
+    if settings.qdrant_url and not settings.ollama_url:
+        channel_status["qdrant_dense"] = "waiting_for_ollama"
+
     empty_result = {
         "repository_id": repository_id,
         "query": q,
         "commit_hash": effective_commit,
-        "channels": {},
+        "channels": channel_status,
         "results": [],
     }
     query_terms = list(dict.fromkeys(token.lower() for token in _TOKEN_RE.findall(q)))
@@ -889,13 +899,6 @@ def _search_code_internal(
         result["score"] += 1 / (60 + rank)
         result["channels"].append("symbol_name")
 
-    channel_status = {
-        "database_lexical": "available",
-        "symbol_name": "available",
-        "opensearch_bm25": "disabled",
-        "qdrant_dense": "disabled",
-    }
-
     def merge_symbol_hits(documents, channel):
         for rank, document in enumerate(documents, 1):
             symbol_id = document.get("symbol_id") or document.get("id")
@@ -922,7 +925,6 @@ def _search_code_internal(
             if channel not in result["channels"]:
                 result["channels"].append(channel)
 
-    settings = get_settings()
     if settings.opensearch_url:
         try:
             open_hits = search_opensearch(repository_id, effective_commit, q, limit)
@@ -932,9 +934,7 @@ def _search_code_internal(
             channel_status["opensearch_bm25"] = "unavailable"
             logger.info("OpenSearch retrieval is unavailable")
 
-    if settings.qdrant_url and not settings.ollama_url:
-        channel_status["qdrant_dense"] = "waiting_for_ollama"
-    elif settings.qdrant_url and settings.ollama_url:
+    if settings.qdrant_url and settings.ollama_url:
         try:
             vector_hits = search_qdrant(repository_id, effective_commit, q, limit)
             channel_status["qdrant_dense"] = "available" if vector_hits else "ready_no_matches"
