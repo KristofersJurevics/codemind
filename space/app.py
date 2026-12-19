@@ -69,6 +69,58 @@ def zerogpu_startup_report() -> None:
         print(f"ZeroGPU startup report failed: {exc!r}", flush=True)
 
 
+def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    """Run git against the staged copy, with no user or system config to inherit."""
+    return subprocess.run(
+        ["git", "-C", str(REPO), *args],
+        check=check,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+        },
+    )
+
+
+def pin_staged_commit() -> None:
+    """Give the staged copy a real commit so local ingestion can pin to one.
+
+    The copy is made without ``.git``, but ingestion validates that a local
+    source is a Git repository root and records the commit hash it indexed. The
+    staged tree therefore gets one commit of its own: the exact code this Space
+    serves, with a hash that matches it, and no upstream history to trust.
+    """
+    if git("rev-parse", "--verify", "HEAD^{commit}", check=False).returncode == 0:
+        if git("rev-parse", "--verify", "refs/heads/main", check=False).returncode != 0:
+            git("branch", "-f", "main", "HEAD")
+        head = git("rev-parse", "HEAD").stdout.strip()
+        print(f"staged repository already committed at {head[:12]}", flush=True)
+        return
+    git("init", "-b", "main", check=False)
+    git("symbolic-ref", "HEAD", "refs/heads/main")
+    git("add", "-A")
+    commit = git(
+        "-c",
+        "user.name=CodeMind Space",
+        "-c",
+        "user.email=space@codemind.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--no-gpg-sign",
+        "-m",
+        "CodeMind Space snapshot",
+        check=False,
+    )
+    if commit.returncode != 0:
+        raise SystemExit(f"could not commit the staged snapshot: {commit.stderr.strip()}")
+    head = git("rev-parse", "HEAD").stdout.strip()
+    print(f"staged repository committed as {head}", flush=True)
+
+
 def stage_repo() -> None:
     """Copy the repository checkout into a writable directory.
 
@@ -76,18 +128,18 @@ def stage_repo() -> None:
     the app writes migrations, its SQLite database and the indexed workspace at
     runtime, and the checkout should stay pristine.
     """
-    if (REPO / "src" / "codemind" / "main.py").is_file():
-        return
-    if not (SOURCE / "src" / "codemind" / "main.py").is_file():
-        raise SystemExit(f"no CodeMind source found at {SOURCE}")
-    REPO.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        SOURCE,
-        REPO,
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(".git", "space", "__pycache__", "*.pyc"),
-    )
-    print(f"staged repository from {SOURCE} into {REPO}", flush=True)
+    if not (REPO / "src" / "codemind" / "main.py").is_file():
+        if not (SOURCE / "src" / "codemind" / "main.py").is_file():
+            raise SystemExit(f"no CodeMind source found at {SOURCE}")
+        REPO.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(
+            SOURCE,
+            REPO,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(".git", "space", "__pycache__", "*.pyc"),
+        )
+        print(f"staged repository from {SOURCE} into {REPO}", flush=True)
+    pin_staged_commit()
 
 
 def service_env() -> dict[str, str]:
@@ -151,7 +203,14 @@ def api(method: str, path: str, payload: dict | None = None) -> tuple[int, dict 
 
 
 def seed_demo_repository() -> None:
-    """Register and ingest the bundled repository so the workbench has real data."""
+    """Register and ingest the bundled repository so the workbench has real data.
+
+    A restart can find a repository registered by a start whose ingestion never
+    succeeded, which leaves the workbench with an empty index. So every start
+    makes sure the repository exists and that an ingestion of the staged commit
+    has succeeded. Re-ingesting a commit that is already indexed is
+    deduplicated by the API, which returns the existing record.
+    """
     try:
         status, repositories = api("GET", "/api/v1/repositories")
         if status != 200 or not isinstance(repositories, list):
@@ -159,18 +218,19 @@ def seed_demo_repository() -> None:
             return
         existing = next((r for r in repositories if r.get("name") == "codemind"), None)
         if existing is not None:
-            print(f"repository already registered: {existing.get('id')}", flush=True)
-            return
-        status, repository = api(
-            "POST",
-            "/api/v1/repositories",
-            {"name": "codemind", "source_type": "local", "source": str(REPO)},
-        )
-        if status not in (200, 201) or not isinstance(repository, dict):
-            print(f"repository registration failed ({status}): {repository}", flush=True)
-            return
-        repository_id = repository["id"]
-        print(f"registered repository {repository_id}", flush=True)
+            repository_id = existing["id"]
+            print(f"repository already registered: {repository_id}", flush=True)
+        else:
+            status, repository = api(
+                "POST",
+                "/api/v1/repositories",
+                {"name": "codemind", "source_type": "local", "source": str(REPO)},
+            )
+            if status not in (200, 201) or not isinstance(repository, dict):
+                print(f"repository registration failed ({status}): {repository}", flush=True)
+                return
+            repository_id = repository["id"]
+            print(f"registered repository {repository_id}", flush=True)
         status, ingestion = api(
             "POST",
             f"/api/v1/repositories/{repository_id}/ingestions",
