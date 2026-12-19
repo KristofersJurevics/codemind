@@ -347,8 +347,8 @@ html[data-theme="light"] .trace-chip.is-test { background: #ecfdf5; border-color
 }
 
 @media(max-width: 960px) {
-  .bento-grid, .xray-grid, .ops-grid, .graph-shell { grid-template-columns: 1fr; }
-  .results-grid, .trace-list, .diff-columns, .citation-grid { grid-template-columns: 1fr; }
+  .bento-grid, .xray-grid, .ops-grid, .graph-shell { grid-template-columns: minmax(0, 1fr); }
+  .results-grid, .trace-list, .diff-columns, .citation-grid { grid-template-columns: minmax(0, 1fr); }
   .graph-inspector { max-height: none; }
   .graph-explorer.is-expanded { overflow: auto; }
   .graph-explorer.is-expanded .graph-shell { flex: 0 0 auto; }
@@ -360,4 +360,35 @@ html[data-theme="light"] .trace-chip.is-test { background: #ecfdf5; border-color
   .pane-body { padding: 14px; }
   .query-actions { width: 100%; }
   .query-actions .button { flex: 1; }
+}
+
+/* --- Small-screen hardening -------------------------------------------------
+   Grid tracks that default to `1fr` refuse to shrink below their content, so a
+   wide table or code block used to push its card past the viewport and get
+   clipped by .workbench-card{overflow:hidden}. minmax(0,1fr) plus min-width:0
+   on the cards lets the existing .ops-table-wrap / .code-snippet scrollers do
+   their job. Desktop layout is untouched: everything here is inside a query. */
+@media(max-width: 960px) {
+  .workbench-card, .pane-body, #workspaceRepo, #paneExplore, #paneGraph, #paneFeature { min-width: 0; }
+  .bento-grid, .xray-grid, .ops-grid, .graph-shell,
+  .results-grid, .trace-list, .diff-columns, .citation-grid { min-width: 0; }
+  .bento-card, .xray-card, .ops-card, .trace-card, .result-card, .citation-card,
+  .diff-section, .graph-inspector, .graph-canvas-wrap, .stage-item { min-width: 0; }
+  .ops-table-wrap, .code-snippet, .file-drawer-body { max-width: 100%; -webkit-overflow-scrolling: touch; }
+  .ops-table { min-width: 560px; }
+}
+
+@media(max-width: 768px) {
+  /* The workspace rail scrolls horizontally on a phone; show that it does. */
+  .workspace-tabs { scrollbar-width: thin; scrollbar-color: var(--cm-line) transparent; -webkit-overflow-scrolling: touch; }
+  .workspace-tabs::-webkit-scrollbar { height: 3px; }
+  .workspace-tabs::-webkit-scrollbar-thumb { background: var(--cm-line); border-radius: 999px; }
+  /* Comfortable tap targets on touch screens. */
+  .ws-tab, .mode-tab { min-height: 36px; }
+  .topbar-actions .button, .button.is-small { min-height: 36px; }
+  /* 16px stops iOS Safari from zooming the page when a field takes focus. */
+  .query-bar .input, .input, .textarea, .cm-select select { font-size: 16px; }
+  .query-bar .input { flex: 1 1 100%; }
+  .file-line { grid-template-columns: 44px minmax(0, 1fr); }
+  .answer { font-size: 15px; }
 }
