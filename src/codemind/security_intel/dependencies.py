@@ -358,10 +358,7 @@ def trace_package_reachability(
         if edge.kind != "IMPORTS":
             continue
         ev_low = (edge.evidence or "").lower()
-        if any(
-            re.search(rf"\b{re.escape(tok)}\b", ev_low)
-            for tok in tokens
-        ):
+        if any(re.search(rf"\b{re.escape(tok)}\b", ev_low) for tok in tokens):
             src_sym = symbols.get(edge.source_symbol_id)
             if src_sym and src_sym.file_id in files:
                 sf = files[src_sym.file_id]

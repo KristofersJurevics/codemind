@@ -336,9 +336,8 @@ def _sync_local_git_repository(db: Session, repo: Repository) -> dict:
 
     branch_count = 0
     for head in git_repo.heads:
-        is_default = (
-            head.name == repo.default_branch
-            or (repo.default_branch is None and head.name == active_name)
+        is_default = head.name == repo.default_branch or (
+            repo.default_branch is None and head.name == active_name
         )
         _upsert_branch(
             db,
@@ -712,9 +711,7 @@ def apply_webhook_payload(
                     "pr_number": pr_number,
                     "head_commit": head_sha or None,
                     "publish_check": True,
-                    "requested_action": (payload.get("requested_action") or {}).get(
-                        "identifier"
-                    ),
+                    "requested_action": (payload.get("requested_action") or {}).get("identifier"),
                 },
             )
             triggered_job_id = triggered_job_id or pr_job.id

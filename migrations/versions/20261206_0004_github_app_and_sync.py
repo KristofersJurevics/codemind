@@ -56,9 +56,7 @@ def upgrade() -> None:
             ["id"],
             ondelete="SET NULL",
         )
-        batch_op.create_index(
-            "ix_repositories_github_installation_id", ["github_installation_id"]
-        )
+        batch_op.create_index("ix_repositories_github_installation_id", ["github_installation_id"])
         batch_op.create_index("ix_repositories_github_repo_id", ["github_repo_id"])
         batch_op.create_index("ix_repositories_github_full_name", ["github_full_name"])
 
@@ -70,9 +68,7 @@ def upgrade() -> None:
         sa.Column("action", sa.String(length=64), nullable=True),
         sa.Column("installation_id", sa.Integer(), nullable=True),
         sa.Column("repository_full_name", sa.String(length=255), nullable=True),
-        sa.Column(
-            "signature_valid", sa.Boolean(), nullable=False, server_default=sa.text("false")
-        ),
+        sa.Column("signature_valid", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("payload_sha256", sa.String(length=64), nullable=False),
         sa.Column("payload_json", sa.Text(), nullable=False),
         sa.Column("status", sa.String(length=24), nullable=False, server_default="accepted"),

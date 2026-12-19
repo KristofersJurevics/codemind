@@ -50,18 +50,14 @@ def test_cicd_failure_correlation_flaky_detection_and_targeted_tests(
         "def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8"
     )
     (repo_dir / "tests" / "test_calc.py").write_text(
-        "from src.calc import add\n\n"
-        "def test_add() -> None:\n"
-        "    assert add(1, 2) == 3\n",
+        "from src.calc import add\n\ndef test_add() -> None:\n    assert add(1, 2) == 3\n",
         encoding="utf-8",
     )
 
     git_repo = Repo.init(repo_dir)
     git_repo.config_writer().set_value("user", "name", "CI").release()
     git_repo.config_writer().set_value("user", "email", "ci@example.com").release()
-    git_repo.index.add(
-        [".github/workflows/test.yml", "src/calc.py", "tests/test_calc.py"]
-    )
+    git_repo.index.add([".github/workflows/test.yml", "src/calc.py", "tests/test_calc.py"])
     git_repo.index.commit("initial ci setup")
 
     # Commit 2 changes src/calc.py

@@ -214,8 +214,7 @@ def _detect_architecture_drift(
 
     def _eval_ingestion(ing: Ingestion) -> dict[tuple[str, str, str], dict[str, Any]]:
         files = {
-            f.id: f
-            for f in db.scalars(select(SourceFile).where(SourceFile.ingestion_id == ing.id))
+            f.id: f for f in db.scalars(select(SourceFile).where(SourceFile.ingestion_id == ing.id))
         }
         syms = {
             s.id: s

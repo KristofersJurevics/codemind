@@ -101,9 +101,7 @@ def resolve_cross_file_relationships(db: Session, ingestion: Ingestion) -> int:
     Preserves existing same-file and parser-confirmed edges while linking
     unresolved cross-file references to target symbols in the same commit.
     """
-    files = list(
-        db.scalars(select(SourceFile).where(SourceFile.ingestion_id == ingestion.id))
-    )
+    files = list(db.scalars(select(SourceFile).where(SourceFile.ingestion_id == ingestion.id)))
     if not files:
         return 0
 
@@ -321,13 +319,10 @@ def extract_route_traces(db: Session, ingestion: Ingestion) -> list[dict]:
     routes: list[tuple[str, str, Symbol, SourceFile]] = []
     for sym, sfile in rows:
         norm_path = sfile.path.replace("\\", "/").lower()
-        if (
-            sym.kind in {"function", "method"}
-            and (
-                sym.name.startswith("test_")
-                or "/tests/" in f"/{norm_path}"
-                or norm_path.endswith(("_test.go", ".test.ts", ".test.js", ".spec.ts", ".spec.js"))
-            )
+        if sym.kind in {"function", "method"} and (
+            sym.name.startswith("test_")
+            or "/tests/" in f"/{norm_path}"
+            or norm_path.endswith(("_test.go", ".test.ts", ".test.js", ".spec.ts", ".spec.js"))
         ):
             test_symbols.append((sym, sfile))
             continue

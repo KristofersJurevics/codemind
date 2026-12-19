@@ -82,9 +82,7 @@ class GitHubClient:
         return data if isinstance(data, dict) else {}
 
     def list_branches(self, full_name: str, *, per_page: int = 50) -> list[dict]:
-        data = self._request(
-            "GET", f"/repos/{full_name}/branches", params={"per_page": per_page}
-        )
+        data = self._request("GET", f"/repos/{full_name}/branches", params={"per_page": per_page})
         return list(data) if isinstance(data, list) else []
 
     def list_commits(
@@ -116,9 +114,7 @@ class GitHubClient:
         )
         return list(data) if isinstance(data, list) else []
 
-    def list_issues(
-        self, full_name: str, *, state: str = "all", per_page: int = 30
-    ) -> list[dict]:
+    def list_issues(self, full_name: str, *, state: str = "all", per_page: int = 30) -> list[dict]:
         data = self._request(
             "GET",
             f"/repos/{full_name}/issues",
@@ -129,9 +125,7 @@ class GitHubClient:
         return [item for item in data if "pull_request" not in item]
 
     def list_releases(self, full_name: str, *, per_page: int = 20) -> list[dict]:
-        data = self._request(
-            "GET", f"/repos/{full_name}/releases", params={"per_page": per_page}
-        )
+        data = self._request("GET", f"/repos/{full_name}/releases", params={"per_page": per_page})
         return list(data) if isinstance(data, list) else []
 
     def create_check_run(self, full_name: str, payload: dict) -> dict:

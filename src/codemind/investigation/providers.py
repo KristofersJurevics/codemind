@@ -38,8 +38,7 @@ class InvestigationLLMProvider(Protocol):
         evidence_pool: list[dict[str, Any]],
         graph_summary: dict[str, Any],
         recommended_tests: list[dict[str, Any]],
-    ) -> SynthesisResult:
-        ...
+    ) -> SynthesisResult: ...
 
 
 class DeterministicInvestigationProvider:
@@ -89,9 +88,7 @@ class DeterministicInvestigationProvider:
                     }
                 )
             if mode == "bug":
-                focus_name = (
-                    evidence_pool[0].get("qualified_name") or evidence_pool[0]["path"]
-                )
+                focus_name = evidence_pool[0].get("qualified_name") or evidence_pool[0]["path"]
                 hypotheses.append(
                     {
                         "statement": (
@@ -241,9 +238,7 @@ class OllamaInvestigationProvider:
                 client.close()
 
         if resp.status_code >= 400:
-            raise ProviderError(
-                f"Ollama returned HTTP {resp.status_code}: {resp.text[:200]}"
-            )
+            raise ProviderError(f"Ollama returned HTTP {resp.status_code}: {resp.text[:200]}")
         raw_data = resp.json()
         content = (raw_data.get("message") or {}).get("content") or ""
         try:

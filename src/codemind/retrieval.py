@@ -137,9 +137,11 @@ def index_graph(db: Session, ingestion: Ingestion) -> str:
         .where(SourceFile.ingestion_id == ingestion.id)
         .order_by(SourceFile.path, Symbol.start_line)
     ).all()
-    relations = db.execute(
-        select(Relationship).where(Relationship.ingestion_id == ingestion.id)
-    ).scalars().all()
+    relations = (
+        db.execute(select(Relationship).where(Relationship.ingestion_id == ingestion.id))
+        .scalars()
+        .all()
+    )
     _neo4j_query(
         "MERGE (r:CodeRepository {id: $repository_id}) "
         "MERGE (r)-[:HAS_SNAPSHOT]->(s:CodeSnapshot {id: $ingestion_id}) "
@@ -148,18 +150,24 @@ def index_graph(db: Session, ingestion: Ingestion) -> str:
             "repository_id": ingestion.repository_id,
             "ingestion_id": ingestion.id,
             "commit_hash": ingestion.commit_hash,
-            "created_at": (
-                ingestion.completed_at.isoformat() if ingestion.completed_at else ""
-            ),
+            "created_at": (ingestion.completed_at.isoformat() if ingestion.completed_at else ""),
         },
     )
     for offset in range(0, len(symbols), 500):
         batch = symbols[offset : offset + 500]
-        rows = [{
-            "id": symbol.id, "name": symbol.name, "qualified_name": symbol.qualified_name,
-            "kind": symbol.kind, "language": symbol.language, "path": source.path,
-            "start_line": symbol.start_line, "end_line": symbol.end_line,
-        } for symbol, source in batch]
+        rows = [
+            {
+                "id": symbol.id,
+                "name": symbol.name,
+                "qualified_name": symbol.qualified_name,
+                "kind": symbol.kind,
+                "language": symbol.language,
+                "path": source.path,
+                "start_line": symbol.start_line,
+                "end_line": symbol.end_line,
+            }
+            for symbol, source in batch
+        ]
         _neo4j_query(
             "MATCH (s:CodeSnapshot {id: $ingestion_id}) UNWIND $symbols AS row "
             "MERGE (n:CodeSymbol {id: row.id}) SET n += row "
@@ -167,12 +175,19 @@ def index_graph(db: Session, ingestion: Ingestion) -> str:
             {"ingestion_id": ingestion.id, "symbols": rows},
         )
     for offset in range(0, len(relations), 500):
-        rows = [{
-            "id": relation.id, "source_id": relation.source_symbol_id,
-            "target_id": relation.target_symbol_id, "kind": relation.kind,
-            "confidence": relation.confidence, "start_line": relation.start_line,
-            "end_line": relation.end_line, "evidence": relation.evidence,
-        } for relation in relations[offset : offset + 500]]
+        rows = [
+            {
+                "id": relation.id,
+                "source_id": relation.source_symbol_id,
+                "target_id": relation.target_symbol_id,
+                "kind": relation.kind,
+                "confidence": relation.confidence,
+                "start_line": relation.start_line,
+                "end_line": relation.end_line,
+                "evidence": relation.evidence,
+            }
+            for relation in relations[offset : offset + 500]
+        ]
         _neo4j_query(
             "UNWIND $relations AS row MATCH (source:CodeSymbol {id: row.source_id}) "
             "FOREACH (_ IN CASE WHEN row.target_id IS NOT NULL THEN [1] ELSE [] END | "
@@ -186,9 +201,7 @@ def index_graph(db: Session, ingestion: Ingestion) -> str:
     return "ready"
 
 
-def graph_edges_for_frontier(
-    ingestion_id: str, frontier: set[str], limit: int
-) -> list[dict]:
+def graph_edges_for_frontier(ingestion_id: str, frontier: set[str], limit: int) -> list[dict]:
     """Read resolved and unresolved provenance edges touching a bounded frontier."""
     result = _neo4j_query(
         "CALL { "
@@ -269,7 +282,7 @@ def index_ingestion(db: Session, ingestion: Ingestion) -> dict[str, str]:
             for offset in range(0, len(documents), 200):
                 batch = documents[offset : offset + 200]
                 body = "".join(
-                    f'{json.dumps({"index": {"_id": doc["id"]}})}\n{json.dumps(doc)}\n'
+                    f"{json.dumps({'index': {'_id': doc['id']}})}\n{json.dumps(doc)}\n"
                     for doc in batch
                 ).encode()
                 request = Request(

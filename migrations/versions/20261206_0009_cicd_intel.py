@@ -59,9 +59,7 @@ def upgrade() -> None:
     op.create_index("ix_ci_workflow_runs_repository_id", "ci_workflow_runs", ["repository_id"])
     op.create_index("ix_ci_workflow_runs_github_run_id", "ci_workflow_runs", ["github_run_id"])
     op.create_index("ix_ci_workflow_runs_head_sha", "ci_workflow_runs", ["head_sha"])
-    op.create_index(
-        "ix_ci_runs_repo_created", "ci_workflow_runs", ["repository_id", "created_at"]
-    )
+    op.create_index("ix_ci_runs_repo_created", "ci_workflow_runs", ["repository_id", "created_at"])
 
 
 def downgrade() -> None:

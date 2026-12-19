@@ -56,9 +56,7 @@ class OrganizationMembership(Base):
     organization_id: Mapped[str] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
     )
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     role: Mapped[str] = mapped_column(String(24), default="viewer", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     organization: Mapped[Organization] = relationship(back_populates="memberships")
@@ -87,9 +85,7 @@ class Repository(Base):
     ingestions: Mapped[list["Ingestion"]] = relationship(
         back_populates="repository", cascade="all, delete-orphan"
     )
-    permissions: Mapped[list["RepositoryPermission"]] = relationship(
-        cascade="all, delete-orphan"
-    )
+    permissions: Mapped[list["RepositoryPermission"]] = relationship(cascade="all, delete-orphan")
     jobs: Mapped[list["BackgroundJob"]] = relationship(cascade="all, delete-orphan")
 
 
@@ -384,9 +380,7 @@ class GitHubIssue(Base):
 
 class GitHubRelease(Base):
     __tablename__ = "github_releases"
-    __table_args__ = (
-        UniqueConstraint("repository_id", "tag_name", name="uq_gh_release_repo_tag"),
-    )
+    __table_args__ = (UniqueConstraint("repository_id", "tag_name", name="uq_gh_release_repo_tag"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     repository_id: Mapped[str] = mapped_column(

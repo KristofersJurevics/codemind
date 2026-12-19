@@ -20,6 +20,7 @@ def make_engine(url: str | None = None):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     eng = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
     if is_sqlite and ":memory:" not in database_url:
+
         @event.listens_for(eng, "connect")
         def _configure_sqlite_pragmas(dbapi_connection, _connection_record):
             cursor = dbapi_connection.cursor()
@@ -27,6 +28,7 @@ def make_engine(url: str | None = None):
             cursor.execute("PRAGMA synchronous=NORMAL")
             cursor.execute("PRAGMA busy_timeout=15000")
             cursor.close()
+
     return eng
 
 

@@ -125,9 +125,7 @@ def run_investigation_agent(
     # Step 4: Test recommendations via routes, call graph, and naming
     candidate_paths = [item["path"] for item in search_hits]
     recommended_tests = (
-        tool_find_related_tests(db, ingestion, focus_ids, candidate_paths)
-        if max_steps >= 4
-        else []
+        tool_find_related_tests(db, ingestion, focus_ids, candidate_paths) if max_steps >= 4 else []
     )
     steps.append(
         {
@@ -221,9 +219,7 @@ def run_investigation_agent(
     # Hard Citation Validation Gate:
     # Reject invalid citations & downgrade facts without verified evidence indices to hypotheses!
     validated_citations: list[dict[str, Any]] = list(evidence_pool)
-    existing_keys = {
-        (c["path"], c["start_line"], c["end_line"]) for c in validated_citations
-    }
+    existing_keys = {(c["path"], c["start_line"], c["end_line"]) for c in validated_citations}
     rejected_count = 0
     for ref in synth.raw_citation_refs:
         try:

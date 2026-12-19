@@ -151,9 +151,7 @@ def upsert_ci_workflow_run(
     status = str(run_data.get("status") or "completed")
     conclusion = run_data.get("conclusion")
     jobs_payload = (
-        failed_jobs
-        if failed_jobs is not None
-        else list(run_data.get("failed_jobs") or [])
+        failed_jobs if failed_jobs is not None else list(run_data.get("failed_jobs") or [])
     )
 
     if existing is None:

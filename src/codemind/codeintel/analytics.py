@@ -9,9 +9,7 @@ from codemind.models import Ingestion, Relationship, SourceFile, Symbol
 
 
 def _load_snapshot_maps(db: Session, ingestion_id: str):
-    files = list(
-        db.scalars(select(SourceFile).where(SourceFile.ingestion_id == ingestion_id))
-    )
+    files = list(db.scalars(select(SourceFile).where(SourceFile.ingestion_id == ingestion_id)))
     files_by_path = {f.path: f for f in files}
 
     symbol_rows = db.execute(
@@ -24,9 +22,7 @@ def _load_snapshot_maps(db: Session, ingestion_id: str):
         sym.id: (sym, path) for sym, path in symbol_rows
     }
     symbols_by_key: dict[tuple[str, str], Symbol] = {
-        (path, sym.stable_key): sym
-        for sym, path in symbol_rows
-        if sym.kind != "module"
+        (path, sym.stable_key): sym for sym, path in symbol_rows if sym.kind != "module"
     }
 
     edges = list(
@@ -196,9 +192,7 @@ def analyze_codebase_xray(db: Session, ingestion: Ingestion) -> dict:
         )
     )
     symbols_by_id = {s.id: s for s in symbols}
-    edges = list(
-        db.scalars(select(Relationship).where(Relationship.ingestion_id == ingestion.id))
-    )
+    edges = list(db.scalars(select(Relationship).where(Relationship.ingestion_id == ingestion.id)))
 
     fan_in: Counter[str] = Counter()
     fan_out: Counter[str] = Counter()

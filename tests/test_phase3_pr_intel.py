@@ -113,9 +113,7 @@ def test_pr_intelligence_analysis_rules_and_check_runs(
         )
         assert rule_res.status_code == 201
         rule_id = rule_res.json()["id"]
-        assert len(
-            api_client.get(f"/api/v1/repositories/{repo_id}/architecture-rules").json()
-        ) == 1
+        assert len(api_client.get(f"/api/v1/repositories/{repo_id}/architecture-rules").json()) == 1
 
         # Run PR intelligence analysis across base -> head
         pr_res = api_client.post(
@@ -130,12 +128,9 @@ def test_pr_intelligence_analysis_rules_and_check_runs(
         assert any(s["name"] == "process_checkout" for s in data["impacted_symbols"])
         assert any(s["name"] == "untouched_by_tests" for s in data["impacted_symbols"])
         assert any(r["route"] == "/checkout" for r in data["impacted_routes"])
+        assert any("test_service.py" in (t.get("path") or "") for t in data["recommended_tests"])
         assert any(
-            "test_service.py" in (t.get("path") or "") for t in data["recommended_tests"]
-        )
-        assert any(
-            g["qualified_name"].endswith("untouched_by_tests")
-            for g in data["coverage_gaps"]
+            g["qualified_name"].endswith("untouched_by_tests") for g in data["coverage_gaps"]
         )
         assert any(v["rule_id"] == rule_id for v in data["architecture_violations"])
 
@@ -152,9 +147,7 @@ def test_pr_intelligence_analysis_rules_and_check_runs(
         assert rerun.json()["id"] != chk["id"]
 
         # Verify architecture rule delete works
-        del_res = api_client.delete(
-            f"/api/v1/repositories/{repo_id}/architecture-rules/{rule_id}"
-        )
+        del_res = api_client.delete(f"/api/v1/repositories/{repo_id}/architecture-rules/{rule_id}")
         assert del_res.status_code == 204
     finally:
         get_settings.cache_clear()

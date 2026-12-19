@@ -48,9 +48,7 @@ def parse_unified_patch_hunks(patch_text: str) -> list[dict]:
     return hunks
 
 
-def _git_diff_modified_files(
-    repo_path: str, base_commit: str, head_commit: str
-) -> list[dict]:
+def _git_diff_modified_files(repo_path: str, base_commit: str, head_commit: str) -> list[dict]:
     """Run read-only git diff between two commits in a local repository."""
     if not base_commit or not head_commit or base_commit == head_commit:
         return []
@@ -202,10 +200,7 @@ def analyze_pull_request_impact(
             else:
                 hunks = [{"start_line": 1, "end_line": 1, "added": 0}]
             modified_files.append({"path": path, "hunks": hunks})
-    elif (
-        base_ingestion is not None
-        and base_ingestion.id != head_ingestion.id
-    ):
+    elif base_ingestion is not None and base_ingestion.id != head_ingestion.id:
         modified_files = _snapshot_diff_modified_files(db, base_ingestion, head_ingestion)
     elif repo.source_type == "local" and Path(repo.source).is_dir():
         modified_files = _git_diff_modified_files(repo.source, resolved_base, resolved_head)
@@ -232,9 +227,7 @@ def analyze_pull_request_impact(
             symbols_by_path.setdefault(sf.path, []).append(sym)
 
     rel_rows = list(
-        db.scalars(
-            select(Relationship).where(Relationship.ingestion_id == head_ingestion.id)
-        )
+        db.scalars(select(Relationship).where(Relationship.ingestion_id == head_ingestion.id))
     )
     incoming_calls: dict[str, list[Relationship]] = {}
     outgoing_edges: dict[str, list[Relationship]] = {}
@@ -251,9 +244,7 @@ def analyze_pull_request_impact(
         non_module = [s for s in candidates if s.kind != "module"]
         for hunk in mod.get("hunks", []):
             hs, he = int(hunk["start_line"]), int(hunk["end_line"])
-            matched = [
-                s for s in non_module if s.start_line <= he and s.end_line >= hs
-            ]
+            matched = [s for s in non_module if s.start_line <= he and s.end_line >= hs]
             if not matched:
                 matched = [s for s in candidates if s.start_line <= he and s.end_line >= hs]
             for sym in matched:
@@ -402,8 +393,7 @@ def analyze_pull_request_impact(
                     "start_line": sym["start_line"],
                     "end_line": sym["end_line"],
                     "reason": (
-                        "No indexed test caller or matching test file "
-                        "reaches this changed symbol"
+                        "No indexed test caller or matching test file reaches this changed symbol"
                     ),
                 }
             )
@@ -443,9 +433,7 @@ def analyze_pull_request_impact(
                 tgt_candidates.append(tgt_sym.qualified_name)
             if tgt_file is not None:
                 tgt_candidates.append(tgt_file.path)
-            if any(
-                fnmatch.fnmatch(cand, rule.forbidden_target_pattern) for cand in tgt_candidates
-            ):
+            if any(fnmatch.fnmatch(cand, rule.forbidden_target_pattern) for cand in tgt_candidates):
                 tgt_label = (
                     tgt_file.path
                     if tgt_file
@@ -461,8 +449,7 @@ def analyze_pull_request_impact(
                     continue
                 seen_violations.add(sig)
                 default_desc = (
-                    f"{rule.source_pattern} must not depend on "
-                    f"{rule.forbidden_target_pattern}"
+                    f"{rule.source_pattern} must not depend on {rule.forbidden_target_pattern}"
                 )
                 violations.append(
                     {

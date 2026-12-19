@@ -205,9 +205,7 @@ def test_commit_time_machine_diff(tmp_path, monkeypatch, api_client):
     ingestions = api_client.get(f"/api/v1/repositories/{repo_id}/ingestions").json()
     assert len(ingestions) == 2
 
-    diff = api_client.get(
-        f"/api/v1/repositories/{repo_id}/diff?base={c1[:10]}&target={c2[:10]}"
-    )
+    diff = api_client.get(f"/api/v1/repositories/{repo_id}/diff?base={c1[:10]}&target={c2[:10]}")
     assert diff.status_code == 200
     body = diff.json()
     assert body["summary"]["symbols_added"] == 1

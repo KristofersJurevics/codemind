@@ -203,8 +203,7 @@ def test_oidc_auth_and_cross_tenant_rbac_isolation_with_audit(tmp_path, monkeypa
         == 403
     )
     assert (
-        api_client.delete(f"/api/v1/repositories/{repo_id}", headers=bob_headers).status_code
-        == 403
+        api_client.delete(f"/api/v1/repositories/{repo_id}", headers=bob_headers).status_code == 403
     )
 
     # Audit log captures both allowed and denied actions.

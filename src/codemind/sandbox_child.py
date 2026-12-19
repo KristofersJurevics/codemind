@@ -8,13 +8,17 @@ from pathlib import Path
 
 
 def _emit(status: str, exit_code: int, stdout: str = "", stderr: str = "", error: str = ""):
-    print(json.dumps({
-        "status": status,
-        "exit_code": exit_code,
-        "stdout": stdout[-65536:],
-        "stderr": stderr[-65536:],
-        "error": error,
-    }))
+    print(
+        json.dumps(
+            {
+                "status": status,
+                "exit_code": exit_code,
+                "stdout": stdout[-65536:],
+                "stderr": stderr[-65536:],
+                "error": error,
+            }
+        )
+    )
 
 
 def main() -> int:
@@ -65,9 +69,11 @@ def main() -> int:
     except (KeyError, ValueError, json.JSONDecodeError):
         _emit("failed", 2, error="Invalid test command configuration")
         return 2
-    if not isinstance(command, list) or not command or command[0] not in {
-        "python", "python3", "pytest"
-    }:
+    if (
+        not isinstance(command, list)
+        or not command
+        or command[0] not in {"python", "python3", "pytest"}
+    ):
         _emit("failed", 2, error="Unsupported test command")
         return 2
 

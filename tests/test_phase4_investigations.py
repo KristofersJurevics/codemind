@@ -87,9 +87,7 @@ def test_ai_investigation_persistence_fallback_and_abstention(
         hist = api_client.get(f"/api/v1/repositories/{repo_id}/ai-investigations")
         assert hist.status_code == 200
         assert len(hist.json()) == 1
-        detail = api_client.get(
-            f"/api/v1/repositories/{repo_id}/ai-investigations/{data['id']}"
-        )
+        detail = api_client.get(f"/api/v1/repositories/{repo_id}/ai-investigations/{data['id']}")
         assert detail.status_code == 200
         assert detail.json()["id"] == data["id"]
 

@@ -38,18 +38,14 @@ def upgrade() -> None:
         sa.Column("impacted_routes_json", sa.Text(), nullable=False, server_default="[]"),
         sa.Column("recommended_tests_json", sa.Text(), nullable=False, server_default="[]"),
         sa.Column("coverage_gaps_json", sa.Text(), nullable=False, server_default="[]"),
-        sa.Column(
-            "architecture_violations_json", sa.Text(), nullable=False, server_default="[]"
-        ),
+        sa.Column("architecture_violations_json", sa.Text(), nullable=False, server_default="[]"),
         sa.Column("summary_markdown", sa.Text(), nullable=False, server_default=""),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_pr_analyses_repository_id", "pr_analyses", ["repository_id"])
     op.create_index("ix_pr_analyses_pull_request_id", "pr_analyses", ["pull_request_id"])
     op.create_index("ix_pr_analyses_pr_number", "pr_analyses", ["pr_number"])
-    op.create_index(
-        "ix_pr_analysis_repo_created", "pr_analyses", ["repository_id", "created_at"]
-    )
+    op.create_index("ix_pr_analysis_repo_created", "pr_analyses", ["repository_id", "created_at"])
 
     op.create_table(
         "architecture_rules",
@@ -107,9 +103,7 @@ def upgrade() -> None:
     )
     op.create_index("ix_github_check_runs_repository_id", "github_check_runs", ["repository_id"])
     op.create_index("ix_github_check_runs_pr_analysis_id", "github_check_runs", ["pr_analysis_id"])
-    op.create_index(
-        "ix_gh_check_repo_sha", "github_check_runs", ["repository_id", "head_sha"]
-    )
+    op.create_index("ix_gh_check_repo_sha", "github_check_runs", ["repository_id", "head_sha"])
 
 
 def downgrade() -> None:

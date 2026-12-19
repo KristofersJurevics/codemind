@@ -17,9 +17,7 @@ def test_engineering_intelligence_churn_codeowners_drift_and_contracts(
     git_repo.config_writer().set_value("user", "name", "Alice").release()
     git_repo.config_writer().set_value("user", "email", "alice@example.com").release()
 
-    (repo_dir / ".github" / "CODEOWNERS").write_text(
-        "src/api.py @api-team\n", encoding="utf-8"
-    )
+    (repo_dir / ".github" / "CODEOWNERS").write_text("src/api.py @api-team\n", encoding="utf-8")
     (repo_dir / "src" / "db.py").write_text(
         "def query_db() -> str:\n    return 'rows'\n", encoding="utf-8"
     )
@@ -119,9 +117,7 @@ def test_engineering_intelligence_churn_codeowners_drift_and_contracts(
         assert any(v["source_path"] == "src/api.py" for v in data["architecture_drift"])
 
         # API contract changes: signature_changed on GET /items + DELETE/POST diff
-        changes = {
-            (c["method"], c["route"]): c["change_type"] for c in data["contract_changes"]
-        }
+        changes = {(c["method"], c["route"]): c["change_type"] for c in data["contract_changes"]}
         assert changes[("GET", "/items")] == "signature_changed"
         assert changes[("DELETE", "/legacy")] == "removed_endpoint"
         assert changes[("POST", "/items")] == "added_endpoint"

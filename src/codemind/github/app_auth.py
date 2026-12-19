@@ -127,6 +127,4 @@ def get_installation_token_for_repository(
     settings = get_settings()
     if not settings.github_app_id.strip() or not settings.github_private_key_pem.strip():
         return None
-    return get_installation_access_token(
-        installation.installation_id, http_client=http_client
-    )
+    return get_installation_access_token(installation.installation_id, http_client=http_client)

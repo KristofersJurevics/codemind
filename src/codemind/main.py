@@ -183,7 +183,9 @@ def list_organizations(
     if not org_ids:
         return []
     return list(
-        db.scalars(select(Organization).where(Organization.id.in_(org_ids)).order_by(Organization.name))
+        db.scalars(
+            select(Organization).where(Organization.id.in_(org_ids)).order_by(Organization.name)
+        )
     )
 
 
@@ -590,9 +592,7 @@ def _resolve_successful_ingestion(
     if commit:
         statement = statement.where(Ingestion.commit_hash.startswith(commit))
     else:
-        statement = statement.order_by(
-            Ingestion.completed_at.desc(), Ingestion.created_at.desc()
-        )
+        statement = statement.order_by(Ingestion.completed_at.desc(), Ingestion.created_at.desc())
     ingestions = list(db.scalars(statement.limit(2)))
     if not ingestions:
         raise HTTPException(status_code=409, detail="Repository has no successful indexed commit")
@@ -652,9 +652,7 @@ def get_commit_diff(
                 status_code=409, detail="Repository has no successful indexed commit"
             )
         target_ing = (
-            _resolve_successful_ingestion(db, repository_id, target)
-            if target
-            else succeeded[0]
+            _resolve_successful_ingestion(db, repository_id, target) if target else succeeded[0]
         )
         if base:
             base_ing = _resolve_successful_ingestion(db, repository_id, base)
@@ -821,7 +819,8 @@ def _search_code_internal(
         if score:
             lines = source_file.content.splitlines()
             matching = [
-                index for index, line in enumerate(lines)
+                index
+                for index, line in enumerate(lines)
                 if any(term in line.lower() for term in query_terms)
             ]
             if matching:
@@ -867,20 +866,23 @@ def _search_code_internal(
         }
     for rank, (_, symbol, source_file, ingestion) in enumerate(symbols[:200], 1):
         key = (symbol.id, "symbol")
-        result = fused.setdefault(key, {
-            "score": 0,
-            "kind": "symbol",
-            "symbol_id": symbol.id,
-            "name": symbol.qualified_name,
-            "symbol_name": symbol.name,
-            "symbol_kind": symbol.kind,
-            "path": source_file.path,
-            "commit_hash": ingestion.commit_hash,
-            "start_line": symbol.start_line,
-            "end_line": symbol.end_line,
-            "source": symbol.source,
-            "channels": [],
-        })
+        result = fused.setdefault(
+            key,
+            {
+                "score": 0,
+                "kind": "symbol",
+                "symbol_id": symbol.id,
+                "name": symbol.qualified_name,
+                "symbol_name": symbol.name,
+                "symbol_kind": symbol.kind,
+                "path": source_file.path,
+                "commit_hash": ingestion.commit_hash,
+                "start_line": symbol.start_line,
+                "end_line": symbol.end_line,
+                "source": symbol.source,
+                "channels": [],
+            },
+        )
         result["score"] += 1 / (60 + rank)
         result["channels"].append("symbol_name")
 
@@ -989,13 +991,11 @@ def investigate_repository(
         if any(word in question_lower for word in caller_terms):
             intent = "callers"
         elif any(
-            word in question_lower
-            for word in ("impact", "change", "modify", "break", "affect")
+            word in question_lower for word in ("impact", "change", "modify", "break", "affect")
         ):
             intent = "impact"
         elif any(
-            word in question_lower
-            for word in ("define", "definition", "where is", "what is")
+            word in question_lower for word in ("define", "definition", "where is", "what is")
         ):
             intent = "definition"
         else:
@@ -1388,8 +1388,15 @@ def _traverse_neo4j_graph(
             edges[row["id"]] = {
                 key: row[key]
                 for key in (
-                    "id", "source_symbol_id", "target_symbol_id", "kind", "confidence",
-                    "path", "start_line", "end_line", "evidence",
+                    "id",
+                    "source_symbol_id",
+                    "target_symbol_id",
+                    "kind",
+                    "confidence",
+                    "path",
+                    "start_line",
+                    "end_line",
+                    "evidence",
                 )
             }
             for symbol_id in (row["source_symbol_id"], row["target_symbol_id"]):
@@ -1587,9 +1594,7 @@ def register_github_installation(
         require_org_role(db, auth, org_id, min_role="admin")
 
     existing = db.scalar(
-        select(GitHubInstallation).where(
-            GitHubInstallation.installation_id == body.installation_id
-        )
+        select(GitHubInstallation).where(GitHubInstallation.installation_id == body.installation_id)
     )
     if existing is not None:
         existing.organization_id = org_id or existing.organization_id
@@ -1828,9 +1833,7 @@ def list_webhook_deliveries(
     _ = auth
     return list(
         db.scalars(
-            select(WebhookDelivery)
-            .order_by(WebhookDelivery.received_at.desc())
-            .limit(limit)
+            select(WebhookDelivery).order_by(WebhookDelivery.received_at.desc()).limit(limit)
         )
     )
 

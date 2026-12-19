@@ -18,9 +18,7 @@ def build_check_run_annotations(analysis: PRAnalysis) -> list[dict]:
     violations = json.loads(analysis.architecture_violations_json or "[]")
     gaps = json.loads(analysis.coverage_gaps_json or "[]")
     symbols = json.loads(analysis.impacted_symbols_json or "[]")
-    evidence_ref = (
-        f"/api/v1/repositories/{analysis.repository_id}/pr-analyses/{analysis.id}"
-    )
+    evidence_ref = f"/api/v1/repositories/{analysis.repository_id}/pr-analyses/{analysis.id}"
 
     for v in violations:
         level = "failure" if v.get("severity") == "failure" else "warning"
@@ -47,8 +45,7 @@ def build_check_run_annotations(analysis: PRAnalysis) -> list[dict]:
                 "annotation_level": "warning",
                 "title": f"Missing Test Coverage: {g.get('qualified_name', '')}",
                 "message": (
-                    f"{g.get('reason', 'Uncovered modified symbol')}. "
-                    f"Evidence: {evidence_ref}"
+                    f"{g.get('reason', 'Uncovered modified symbol')}. Evidence: {evidence_ref}"
                 ),
             }
         )
@@ -96,9 +93,7 @@ def publish_pr_check_run(
         f"{len(gaps)} coverage gap(s) · {len(violations)} violation(s)"
     )
     annotations = build_check_run_annotations(analysis)
-    evidence_url = (
-        f"/api/v1/repositories/{repo.id}/pr-analyses/{analysis.id}"
-    )
+    evidence_url = f"/api/v1/repositories/{repo.id}/pr-analyses/{analysis.id}"
 
     payload = {
         "name": "CodeMind PR Intelligence",
