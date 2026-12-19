@@ -29,6 +29,17 @@ REPO = Path(os.environ.get("CODEMIND_REPO", "/tmp/codemind-repo"))
 DATA = Path(os.environ.get("CODEMIND_DATA_DIR", "/tmp/codemind-data"))
 PORT = int(os.environ.get("PORT") or os.environ.get("GRADIO_SERVER_PORT") or 7860)
 
+# Popular public repositories seeded on every start so a visitor lands on a
+# workbench with real data instead of an empty index. They are small, permissive
+# and between them cover the languages the tree-sitter layer parses: Python,
+# JavaScript, Go and Java. Keep the list short so a cold start stays quick.
+DEMO_REPOSITORIES = (
+    ("flask", "https://github.com/pallets/flask"),
+    ("express", "https://github.com/expressjs/express"),
+    ("gin", "https://github.com/gin-gonic/gin"),
+    ("spring-petclinic", "https://github.com/spring-projects/spring-petclinic"),
+)
+
 # A free Hugging Face account can only host a Gradio Space on ZeroGPU hardware, and
 # ZeroGPU refuses to start a Space with no @spaces.GPU function, even when the app
 # never wants a GPU. CodeMind is pure CPU Python, so this probe exists only to satisfy
@@ -202,57 +213,72 @@ def api(method: str, path: str, payload: dict | None = None) -> tuple[int, dict 
         return exc.code, (json.loads(raw) if raw else None)
 
 
+def ensure_repository(name: str, source_type: str, source: str) -> str | None:
+    """Register the repository if it is missing, and return its id."""
+    status, repositories = api("GET", "/api/v1/repositories")
+    if status != 200 or not isinstance(repositories, list):
+        print(f"could not list repositories ({status}); skipping {name}", flush=True)
+        return None
+    existing = next((r for r in repositories if r.get("name") == name), None)
+    if existing is not None:
+        print(f"repository already registered: {name} ({existing.get('id')})", flush=True)
+        return existing["id"]
+    status, repository = api(
+        "POST",
+        "/api/v1/repositories",
+        {"name": name, "source_type": source_type, "source": source},
+    )
+    if status not in (200, 201) or not isinstance(repository, dict):
+        print(f"repository registration failed for {name} ({status}): {repository}", flush=True)
+        return None
+    print(f"registered repository {name} ({repository['id']})", flush=True)
+    return repository["id"]
+
+
+def ingest_and_wait(
+    repository_id: str, name: str, ref: str | None, timeout: float = 600.0
+) -> str | None:
+    """Start an ingestion and wait for it to reach a terminal state."""
+    status, ingestion = api(
+        "POST", f"/api/v1/repositories/{repository_id}/ingestions", {"ref": ref}
+    )
+    if status not in (200, 201, 202) or not isinstance(ingestion, dict):
+        print(f"ingestion start failed for {name} ({status}): {ingestion}", flush=True)
+        return None
+    ingestion_id = ingestion.get("id")
+    print(f"ingestion {ingestion_id} started for {name}", flush=True)
+    deadline = time.time() + timeout
+    while time.time() < deadline and ingestion_id:
+        status, detail = api("GET", f"/api/v1/ingestions/{ingestion_id}")
+        state = (detail or {}).get("status") if isinstance(detail, dict) else None
+        if state in {"succeeded", "failed"}:
+            print(f"ingestion for {name} finished: {state}", flush=True)
+            print(json.dumps(detail)[:2000], flush=True)
+            return state
+        time.sleep(5)
+    print(f"ingestion for {name} did not finish within the wait window", flush=True)
+    return None
+
+
 def seed_demo_repository() -> None:
-    """Register and ingest the bundled repository so the workbench has real data.
+    """Register and ingest the bundled repository and the public demo repositories.
 
     A restart can find a repository registered by a start whose ingestion never
     succeeded, which leaves the workbench with an empty index. So every start
-    makes sure the repository exists and that an ingestion of the staged commit
-    has succeeded. Re-ingesting a commit that is already indexed is
-    deduplicated by the API, which returns the existing record.
+    makes sure each repository exists and that an ingestion of it has succeeded.
+    Re-ingesting a commit that is already indexed is deduplicated by the API,
+    which returns the existing record. One failing repository must not stop the
+    others, so each is seeded inside its own try.
     """
-    try:
-        status, repositories = api("GET", "/api/v1/repositories")
-        if status != 200 or not isinstance(repositories, list):
-            print(f"could not list repositories ({status}); skipping seed", flush=True)
-            return
-        existing = next((r for r in repositories if r.get("name") == "codemind"), None)
-        if existing is not None:
-            repository_id = existing["id"]
-            print(f"repository already registered: {repository_id}", flush=True)
-        else:
-            status, repository = api(
-                "POST",
-                "/api/v1/repositories",
-                {"name": "codemind", "source_type": "local", "source": str(REPO)},
-            )
-            if status not in (200, 201) or not isinstance(repository, dict):
-                print(f"repository registration failed ({status}): {repository}", flush=True)
-                return
-            repository_id = repository["id"]
-            print(f"registered repository {repository_id}", flush=True)
-        status, ingestion = api(
-            "POST",
-            f"/api/v1/repositories/{repository_id}/ingestions",
-            {"ref": "main"},
-        )
-        if status not in (200, 201, 202) or not isinstance(ingestion, dict):
-            print(f"ingestion start failed ({status}): {ingestion}", flush=True)
-            return
-        ingestion_id = ingestion.get("id")
-        print(f"ingestion {ingestion_id} started", flush=True)
-        deadline = time.time() + 600
-        while time.time() < deadline and ingestion_id:
-            status, detail = api("GET", f"/api/v1/ingestions/{ingestion_id}")
-            state = (detail or {}).get("status") if isinstance(detail, dict) else None
-            if state in {"succeeded", "failed"}:
-                print(f"ingestion finished: {state}", flush=True)
-                print(json.dumps(detail)[:2000], flush=True)
-                return
-            time.sleep(5)
-        print("ingestion did not finish within the wait window", flush=True)
-    except Exception as exc:  # seeding must never take the app down
-        print(f"seeding failed: {exc!r}", flush=True)
+    specs = [("codemind", "local", str(REPO), "main")]
+    specs += [(name, "github", url, None) for name, url in DEMO_REPOSITORIES]
+    for name, source_type, source, ref in specs:
+        try:
+            repository_id = ensure_repository(name, source_type, source)
+            if repository_id:
+                ingest_and_wait(repository_id, name, ref)
+        except Exception as exc:  # seeding must never take the app down
+            print(f"seeding {name} failed: {exc!r}", flush=True)
 
 
 def main() -> None:
