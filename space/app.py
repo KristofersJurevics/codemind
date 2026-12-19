@@ -236,7 +236,7 @@ def ensure_repository(name: str, source_type: str, source: str) -> str | None:
 
 
 def ingest_and_wait(
-    repository_id: str, name: str, ref: str | None, timeout: float = 600.0
+    repository_id: str, name: str, ref: str | None, timeout: float = 300.0
 ) -> str | None:
     """Start an ingestion and wait for it to reach a terminal state."""
     status, ingestion = api(
@@ -250,7 +250,8 @@ def ingest_and_wait(
     deadline = time.time() + timeout
     while time.time() < deadline and ingestion_id:
         status, detail = api("GET", f"/api/v1/ingestions/{ingestion_id}")
-        state = (detail or {}).get("status") if isinstance(detail, dict) else None
+        detail = detail if isinstance(detail, dict) else {}
+        state = detail.get("state") or detail.get("status")
         if state in {"succeeded", "failed"}:
             print(f"ingestion for {name} finished: {state}", flush=True)
             print(json.dumps(detail)[:2000], flush=True)
